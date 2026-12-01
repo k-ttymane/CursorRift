@@ -2,7 +2,7 @@
 
 A lightweight Windows cursor halo and full-desktop crosshair with configurable high-frequency updates. Written in C using Win32, with an independent reusable scheduler DLL. No hooks, injection, game-memory access, telemetry, network access or background installation. Optional mouse-only Raw Input receives button presses while the app is in the background; only selected modifier states are sampled. No input history is saved. The optional MSI is per-user and normally requires no administrator privileges.
 
-**Experimental 0.3.0 release.** Windows 10 version 1803 or newer for the high-resolution scheduler; Windows 11 recommended. Build on x86_64 Linux or directly on Windows, run the resulting 32-bit Windows executable on Windows (including 64-bit Windows). This is not a native Linux overlay.
+**Experimental 0.3.1 release.** Windows 10 version 1803 or newer for the high-resolution scheduler; Windows 11 recommended. Build on x86_64 Linux or directly on Windows, run the resulting 32-bit Windows executable on Windows (including 64-bit Windows). This is not a native Linux overlay.
 
 ![CursorRift overlay preview: green ring halo and cyan full-desktop crosshair](assets/cursorrift-preview.svg)
 
@@ -32,19 +32,23 @@ pacman -S --needed file mingw-w64-i686-gcc mingw-w64-i686-binutils mingw-w64-ucr
 
 The i686 compiler is intentional for the existing x86 application and VB6 scheduler compatibility. The MSI tooling and Python run natively as x64 Windows programs. MSYS2's MINGW32 environment is deprecated, but the i686 GCC package remains available as of December 2026; it is used only as the compiler, from UCRT64. If packages are retired in the future, a compatible standalone i686 MinGW-w64 toolchain may be supplied via `CC_WIN`, `WINDRES` and `OBJDUMP_WIN` in the UCRT64 shell.
 
-Open PowerShell in the extracted `CursorRift` folder. For a complete installer:
+Extract the whole source ZIP to a writable folder. Double-click one of these Command Prompt launchers in Explorer:
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-msi-windows.ps1
+| Launcher | Output | Log |
+| --- | --- | --- |
+| `build-msi-windows.cmd` | MSI, EXE and DLL | `build-logs/windows-msi.log` |
+| `build-windows.cmd` | Portable EXE and DLL | `build-logs/windows-portable.log` |
+
+The launcher captures all output (including startup, toolchain checks, compiler diagnostics, tests and MSI packaging) in the indicated log, displays it when the build finishes, and pauses before closing. The latest log for each mode replaces the previous one. It returns the original build exit code. If a build fails, do not use leftover artifacts; share the log after reviewing it for personal paths or other sensitive information.
+
+No PowerShell, execution-policy changes or GitHub Actions required. The default MSYS2 location is `C:\msys64`. If you installed MSYS2 elsewhere, open Command Prompt in the source folder and run, for example:
+
+```bat
+set "MSYS2_ROOT=D:\msys64"
+build-msi-windows.cmd
 ```
 
-For portable EXE + DLL only:
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-windows.ps1
-```
-
-The process-local execution-policy option is only for running the downloaded build script; it changes no permanent policy. Inspect scripts before running them. If MSYS2 is installed elsewhere, add `-MsysRoot 'D:\msys64'`. Alternatively, in the UCRT64 terminal, navigate to the repository and run `bash build-msi.sh` or `bash test.sh && bash build.sh`. The Windows and Linux MSI builds share the same WiX-compatible XML, version, product GUID calculation and extracted-payload verification. No Visual Studio, WiX installation, Wine or WSL needed.
+Alternatively, from an existing UCRT64 terminal, navigate to this folder and run `bash build-local.sh msi` or `bash build-local.sh portable` (see the logging command below). The Windows and Linux MSI builds share the same WiX-compatible XML, version, product GUID calculation and extracted-payload verification. No Visual Studio, WiX installation, Wine or WSL needed.
 
 Package references: [i686 GCC](https://packages.msys2.org/packages/mingw-w64-i686-gcc), [native msitools](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-msitools), [native Python](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-python).
 
@@ -75,7 +79,16 @@ From the project directory:
 bash build-msi.sh
 ```
 
-This runs the portable tests, cross-compiles the EXE and DLL with version resources and icon, builds a self-contained x86 MSI with `wixl`, extracts and verifies the package payload and checks the MSI database tables. The output is `build/CursorRift-0.3.0-x86.msi`, plus `build/CursorRift.exe`, `build/highrefresh.dll`, `build/SHA256SUMS.txt` and `build/exports.txt`. The MSI includes its cabinet, so it needs no external payload. The GitHub Actions **Windows MSI** workflow is configured to run the same script on Ubuntu 24.04 and native Windows when pushed to `main`, or manually via Actions; download the resulting artifact. It does not publish a GitHub Release.
+This runs the portable tests, cross-compiles the EXE and DLL with version resources and icon, builds a self-contained x86 MSI with `wixl`, extracts and verifies the package payload and checks the MSI database tables. The output is `build/CursorRift-0.3.1-x86.msi`, plus `build/CursorRift.exe`, `build/highrefresh.dll`, `build/SHA256SUMS.txt` and `build/exports.txt`. The MSI includes its cabinet, so it needs no external payload. All builds are local; no CI workflow is included.
+
+For a diagnostic log on Linux or in an existing MSYS2 Bash terminal:
+
+```bash
+mkdir -p build-logs
+(set -o pipefail; bash build-local.sh msi 2>&1 | tee build-logs/msi.log)
+```
+
+Use `portable` instead of `msi` (and `portable.log` instead of `msi.log`) to diagnose just the EXE/DLL build. The diagnostic entry point prints missing tools, compiler version and target, then traces build commands. No dependencies are installed automatically.
 
 The build scripts compile with warnings treated as errors. Override `CC` for the host compiler, or `CC_WIN`, `WINDRES` and `OBJDUMP_WIN` for a compatible i686 cross-toolchain. Package version comes from `VERSION`. The package code changes per build, so byte-identical repeat MSI builds are not promised. See [installer documentation](installer/README.md) for versioning, MSI logs, upgrades and release gates.
 

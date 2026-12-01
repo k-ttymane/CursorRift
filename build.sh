@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ ${CR_BUILD_TRACE:-0} == 1 ]]; then set -x; fi
 cd -- "$(dirname -- "$0")"
 mkdir -p build
 case $(uname -s) in
     MINGW*|MSYS*|UCRT*|CLANG*)
-        export PATH="/mingw32/bin:$PATH"
+        export PATH="/ucrt64/bin:/usr/bin:/mingw32/bin:$PATH"
         # Native MSYS2 Windows packaging tools are x64; compiler targets x86.
         CC_WIN=${CC_WIN:-/mingw32/bin/gcc.exe}
         WINDRES=${WINDRES:-/mingw32/bin/windres.exe}

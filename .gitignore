@@ -11,3 +11,5 @@
 *.msi
 *.cab
 __pycache__/
+
+/build-logs/

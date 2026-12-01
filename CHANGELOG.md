@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- Replace PowerShell wrappers with double-clickable CMD launchers; capture complete output and preserve the build exit status, with a pause on both success and failure.
+- Add shared diagnostic preflight and traced build commands; keep Windows native packaging tools ahead of the x86 compiler directory on PATH.
+- Remove hosted CI configuration; build locally on Windows, Ubuntu or Arch.
+- No changes to overlay or scheduler implementation. The original Windows build error remains unknown until a log is collected.
+
 ## 0.3.0
 
 - Independently translucent ring and crosshair; inner/outer diameter and derived thickness; safe zone and optional inner cross and inward arrow cutouts.

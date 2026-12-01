@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Build and inspect a self-contained Windows Installer package on Linux.
+# Build and inspect a self-contained Windows Installer package on Linux or MSYS2.
 set -euo pipefail
+if [[ ${CR_BUILD_TRACE:-0} == 1 ]]; then set -x; fi
 cd -- "$(dirname -- "$0")"
 for tool in wixl msiinfo msiextract python3; do
     command -v "$tool" >/dev/null || { echo "Missing $tool (see README.md)." >&2; exit 1; }

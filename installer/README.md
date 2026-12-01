@@ -2,9 +2,9 @@
 
 ## Build
 
-Follow the distro-specific dependencies in the [main README](../README.md), then run `bash build-msi.sh` from the repository root. It emits `build/CursorRift-0.3.0-x86.msi` for the current release. On Windows, install MSYS2 dependencies from the main README and run `build-msi-windows.ps1` (or `bash build-msi.sh` in UCRT64). Both the MSI and executable target 32-bit Windows; Windows x64 can run them via its x86 compatibility support. No Wine or Windows SDK is required to cross-build.
+Follow the distro-specific dependencies in the [main README](../README.md), then run `bash build-msi.sh` from the repository root. It emits `build/CursorRift-0.3.1-x86.msi` for the current release. On Windows, install MSYS2 dependencies from the main README and run `build-msi-windows.cmd` (or `bash build-msi.sh` in UCRT64). Both the MSI and executable target 32-bit Windows; Windows x64 can run them via its x86 compatibility support. No Wine or Windows SDK is required to cross-build.
 
-The script stages the freshly built payload beside the WiX-compatible source, uses `wixl`, extracts the MSI with `msiextract`, and checks its tables with `msiinfo` and Python. Checksums cover both portable binaries and the MSI. A failure stops the script; do not distribute a stale artifact from a previous successful build. The optional GitHub workflow produces the same artifact without publishing a release.
+The script stages the freshly built payload beside the WiX-compatible source, uses `wixl`, extracts the MSI with `msiextract`, and checks its tables with `msiinfo` and Python. Checksums cover both portable binaries and the MSI. A failure stops the script; do not distribute a stale artifact from a previous successful build. The Windows launcher saves a build log in `build-logs/windows-msi.log` and pauses on completion. No hosted build workflow is included.
 
 ## Install, repair, remove
 
@@ -13,11 +13,11 @@ The per-user default directory is `%LOCALAPPDATA%\Programs\CursorRift`. The MSI 
 Close CursorRift before installing, upgrading or uninstalling. Double-click the MSI, or run from Windows Command Prompt (with the current directory containing the MSI):
 
 ```bat
-msiexec /i CursorRift-0.3.0-x86.msi /l*v install.log
-msiexec /x CursorRift-0.3.0-x86.msi /l*v uninstall.log
+msiexec /i CursorRift-0.3.1-x86.msi /l*v install.log
+msiexec /x CursorRift-0.3.1-x86.msi /l*v uninstall.log
 ```
 
-For a repair with the original MSI available, use `msiexec /fa CursorRift-0.3.0-x86.msi /l*v repair.log`. Windows Settings also supports uninstalling via Installed apps. Unknown user-created files are not deliberately deleted. The separate HKCU application settings key is intentionally retained across uninstall and upgrades. A previously copied portable version is not an MSI product and must be removed separately if desired. Don't manually overwrite an MSI-managed installation.
+For a repair with the original MSI available, use `msiexec /fa CursorRift-0.3.1-x86.msi /l*v repair.log`. Windows Settings also supports uninstalling via Installed apps. Unknown user-created files are not deliberately deleted. The separate HKCU application settings key is intentionally retained across uninstall and upgrades. A previously copied portable version is not an MSI product and must be removed separately if desired. Don't manually overwrite an MSI-managed installation.
 
 ## Release identity
 
