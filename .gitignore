@@ -1,0 +1,13 @@
+/build/
+*.exe
+*.dll
+*.o
+*.obj
+*.a
+*.zip
+*.bundle
+*.pdb
+*.log
+*.msi
+*.cab
+__pycache__/

@@ -26,3 +26,18 @@ If it uses SetTimer, the documented 10 ms minimum prevents a nominal 144 Hz inte
 - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-updatelayeredwindow
 
 - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-deferwindowpos
+
+## Overlay effects (0.3.0)
+
+The four full-desktop arm surfaces and the ring/inner-cross surface are generated at Apply or display changes and moved via DeferWindowPos. Chevrons are transparent cutouts in the arm bitmaps. The center cross is composed in the ring surface only inside its antialiased inner edge. Inner diameter plus outer diameter define ring thickness; the edit controls resolve thickness versus inner diameter at Apply.
+
+Mouse-only Raw Input (`RIDEV_INPUTSINK`, no `RIDEV_NOLEGACY`) is registered while click circles are enabled. The UI thread discards movement-only packets and handles button-down flags. Click positions and birth times are sampled on message handling; the 16 slots share two pre-rendered source DIBs, one per button. `UpdateLayeredWindow` applies the current opacity without regenerating the circles. The oldest slot is reused when full. No keyboard Raw Input or hooks. Modifier badges are pre-rendered using GDI; only the enabled Ctrl, Win, Shift and Alt states are polled with `GetAsyncKeyState`, and hidden badges remain hidden until held.
+
+The trail stores only recent sampled pointer positions in memory. A bounded reusable DIB (1024 × 1024) holds its newest connected suffix. The renderer clips each capsule to a narrow band along its dominant axis, interpolates age along the segment and retains maximum alpha at overlap; it stops rendering older segments at a fixed work budget. Lifetime is based on QPC, so fading continues while stationary. The worker, all window operations and these data structures follow the original scheduler contract: all application rendering and effect state are on the UI thread. No effects are persisted as history. Settings are DWORD values under `HKCU\Software\CursorRift\Settings`, validated at startup and on Apply, separate from installer metadata.
+
+API references:
+- https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices
+- https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-input
+- https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getrawinputdata
+- https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getasynckeystate
+- https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-updatelayeredwindow

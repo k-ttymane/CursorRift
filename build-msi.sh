@@ -5,9 +5,13 @@ cd -- "$(dirname -- "$0")"
 for tool in wixl msiinfo msiextract python3; do
     command -v "$tool" >/dev/null || { echo "Missing $tool (see README.md)." >&2; exit 1; }
 done
+version=$(cat VERSION)
+if [[ ! $version =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,4})$ ]]; then
+    echo "Invalid VERSION" >&2; exit 1
+fi
+rm -f -- "build/CursorRift-${version}-x86.msi"
 bash test.sh
 bash build.sh
-version=$(cat VERSION)
 # Stable product code for one version; upgrade code and component GUIDs stay fixed.
 productcode=$(python3 - "$version" <<'PY'
 import sys, uuid

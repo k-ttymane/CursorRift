@@ -1,8 +1,8 @@
 # CursorRift
 
-A lightweight Windows cursor halo and full-desktop crosshair with configurable high-frequency updates. Written in C using Win32, with an independent reusable scheduler DLL. No hooks, injection, game-memory access, telemetry, network access or background installation. The optional MSI is per-user and normally requires no administrator privileges.
+A lightweight Windows cursor halo and full-desktop crosshair with configurable high-frequency updates. Written in C using Win32, with an independent reusable scheduler DLL. No hooks, injection, game-memory access, telemetry, network access or background installation. Optional mouse-only Raw Input receives button presses while the app is in the background; only selected modifier states are sampled. No input history is saved. The optional MSI is per-user and normally requires no administrator privileges.
 
-**Experimental 0.2.0 release.** Windows 10 version 1803 or newer for the high-resolution scheduler; Windows 11 recommended. Build on x86_64 Linux, run the resulting 32-bit Windows executable on Windows (including 64-bit Windows). This is not a native Linux overlay.
+**Experimental 0.3.0 release.** Windows 10 version 1803 or newer for the high-resolution scheduler; Windows 11 recommended. Build on x86_64 Linux or directly on Windows, run the resulting 32-bit Windows executable on Windows (including 64-bit Windows). This is not a native Linux overlay.
 
 ![CursorRift overlay preview: green ring halo and cyan full-desktop crosshair](assets/cursorrift-preview.svg)
 
@@ -10,13 +10,43 @@ A lightweight Windows cursor halo and full-desktop crosshair with configurable h
 
 ## Features
 
-- Ring halo: adjustable diameter (16–512 px), thickness, RGB color and transparency.
-- Full virtual-desktop crosshair: adjustable gap radius (0–512 px), line width (1–64 px), RGB color and transparency.
-- Independent effect toggles; hide/show and exit controls.
-- Target update rates: 10, 60, 100, 120, 144, 165, 240, 360 and 500 Hz.
-- High-resolution waitable timer and legacy SetTimer modes using the same drawing path.
-- Live callback rate, successful cursor-position update rate, worst callback gap and skipped deadlines.
-- Four thin layered crosshair windows and one halo window, with batched positioning and no per-tick bitmap generation.
+![Illustration of optional click circles, trail, arrows, modifiers and inner crosshair](assets/effects-preview.svg)
+
+- Ring halo: independent RGB and 0–100% transparency; outer diameter 16–512 px; inner diameter 0 to outer minus 2 px. Thickness is half the difference; edit either the inner diameter or thickness (whole or half pixels). Last edit wins.
+- Full virtual-desktop crosshair: 1–64 px bars, RGB and independent transparency; safe zone 0–512 px beyond the outer ring edge. Optional inward chevron cutouts (visible from 5 px bar thickness) and a center cross clipped inside the ring opening.
+- Left/right click circles: red/blue defaults, independent toggles, color, 8–512 px diameter and linear 1–1000 ms fade. The circles stay at the click location, not at the moving cursor. No mouse hook is used.
+- Optional pink cursor trail: RGB, 1–64 px width, 1–1000 ms fade and independent transparency. Fades even when the pointer stops. Retains a bounded recent path, dropping old segments during very large jumps or high drawing load.
+- Optional Ctrl, Win, Shift, Alt badges: independent checkboxes, 8–48 px text size, shown only while the selected modifier is held. No keyboard hook or general key capture.
+- Four settings pages, native color pickers, Defaults, Apply/save, Hide/show and Exit. Last successfully applied settings are persisted under `HKCU\Software\CursorRift\Settings`.
+- Target rates 10, 60, 100, 120, 144, 165, 240, 360 and 500 Hz; high-resolution and legacy scheduling; live callback and movement rates, worst callback gap and skipped deadlines.
+- The base ring and bars remain pre-rendered layered windows, positioned together. Dynamic effects are optional and require additional rendering work.
+
+## Build directly on Windows (no WSL)
+
+Install [MSYS2](https://www.msys2.org/) for 64-bit Windows. Open its **UCRT64** terminal, update packages (if asked to close the terminal, reopen it and repeat), then install the native compiler and packaging tools:
+
+```bash
+pacman -Syu
+pacman -S --needed file mingw-w64-i686-gcc mingw-w64-i686-binutils mingw-w64-ucrt-x86_64-msitools mingw-w64-ucrt-x86_64-python
+```
+
+The i686 compiler is intentional for the existing x86 application and VB6 scheduler compatibility. The MSI tooling and Python run natively as x64 Windows programs. MSYS2's MINGW32 environment is deprecated, but the i686 GCC package remains available as of December 2026; it is used only as the compiler, from UCRT64. If packages are retired in the future, a compatible standalone i686 MinGW-w64 toolchain may be supplied via `CC_WIN`, `WINDRES` and `OBJDUMP_WIN` in the UCRT64 shell.
+
+Open PowerShell in the extracted `CursorRift` folder. For a complete installer:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-msi-windows.ps1
+```
+
+For portable EXE + DLL only:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-windows.ps1
+```
+
+The process-local execution-policy option is only for running the downloaded build script; it changes no permanent policy. Inspect scripts before running them. If MSYS2 is installed elsewhere, add `-MsysRoot 'D:\msys64'`. Alternatively, in the UCRT64 terminal, navigate to the repository and run `bash build-msi.sh` or `bash test.sh && bash build.sh`. The Windows and Linux MSI builds share the same WiX-compatible XML, version, product GUID calculation and extracted-payload verification. No Visual Studio, WiX installation, Wine or WSL needed.
+
+Package references: [i686 GCC](https://packages.msys2.org/packages/mingw-w64-i686-gcc), [native msitools](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-msitools), [native Python](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-python).
 
 ## Build from Linux
 
@@ -45,7 +75,7 @@ From the project directory:
 bash build-msi.sh
 ```
 
-This runs the portable tests, cross-compiles the EXE and DLL with version resources and icon, builds a self-contained x86 MSI with `wixl`, extracts and verifies the package payload and checks the MSI database tables. The output is `build/CursorRift-0.2.0-x86.msi`, plus `build/CursorRift.exe`, `build/highrefresh.dll`, `build/SHA256SUMS.txt` and `build/exports.txt`. The MSI includes its cabinet, so it needs no external payload. The GitHub Actions **Windows MSI** workflow runs the same script on Ubuntu 24.04 when pushed to `main`, or manually via Actions; download the resulting artifact. It does not publish a GitHub Release.
+This runs the portable tests, cross-compiles the EXE and DLL with version resources and icon, builds a self-contained x86 MSI with `wixl`, extracts and verifies the package payload and checks the MSI database tables. The output is `build/CursorRift-0.3.0-x86.msi`, plus `build/CursorRift.exe`, `build/highrefresh.dll`, `build/SHA256SUMS.txt` and `build/exports.txt`. The MSI includes its cabinet, so it needs no external payload. The GitHub Actions **Windows MSI** workflow is configured to run the same script on Ubuntu 24.04 and native Windows when pushed to `main`, or manually via Actions; download the resulting artifact. It does not publish a GitHub Release.
 
 The build scripts compile with warnings treated as errors. Override `CC` for the host compiler, or `CC_WIN`, `WINDRES` and `OBJDUMP_WIN` for a compatible i686 cross-toolchain. Package version comes from `VERSION`. The package code changes per build, so byte-identical repeat MSI builds are not promised. See [installer documentation](installer/README.md) for versioning, MSI logs, upgrades and release gates.
 
@@ -72,13 +102,11 @@ Copy `build/CursorRift.exe` and `build/highrefresh.dll` into the same Windows di
 
 ## Usage
 
-The default is the green ring and cyan crosshair, with a 144 Hz requested update rate. Edit the settings and press **Apply / reset**. Transparency is 0% for opaque and 100% for invisible. Colors are six hexadecimal RGB digits without a `#` prefix. Gap is measured from cursor center to each arm. Hide overlay leaves the scheduler running for measurements; Exit stops it.
+Choose a settings page and edit values, or use the native color picker next to each RGB field. Press **Apply / save** to update and persist all pages. Defaults fills the controls without applying them. Transparency means 0% opaque, 100% invisible. Ring thickness is derived from the inner and outer diameters: e.g. outer 168, inner 88 gives 40 px thickness. Editing thickness instead computes the inner diameter on Apply. The safe zone is measured beyond the configured outer ring, even if the ring is hidden. The inside crosshair is clipped to the opening so it cannot cover the ring. Arrow cutouts are disabled on bars narrower than 5 px.
 
-For a scheduler comparison, select Legacy SetTimer at 144 Hz, Apply, move the mouse for 20 seconds, and record the rates. Repeat with the high-resolution option and identical appearance. Test the ring alone, crosshair alone and both. Rates are cumulative since Apply. The status display uses a separate slow timer.
+Clicks are enabled by default; optional trail and modifiers are off by default. Click positions are sampled when the Raw Input message is handled, not hardware timestamps. A 1 ms fade is accepted, but an effect this short may never be visibly presented at a normal display refresh rate. The click pool contains up to 16 active circles and replaces the oldest if full. Trail rendering is bounded to a 1024 × 1024 pixel surface, 512 samples and a per-update raster work budget; extreme movements or load may truncate older segments. Fades use QPC elapsed time, not frame counts. Hide clears transient effects; Exit stops the worker. No input history or click positions are written to disk. The only persisted application data are settings. Uninstall intentionally preserves settings; reset via Defaults + Apply or delete the settings key manually while the application is closed.
 
-**Callback rate and successful window reposition rate are not display FPS.** No guarantee of exact display-synchronized presentation is made. The overlay follows the OS cursor; exclusive fullscreen, custom-rendered cursors, mixed DPI and application overlay restrictions may prevent desired behavior. Do not bypass game restrictions. Test the desktop first.
-
-Current limitations: no saved settings, global hotkeys, arrow patterns or click indicators. Mixed-DPI/multi-monitor behavior and the new combined overlay need runtime testing.
+For a scheduler comparison, disable clicks, trail and modifiers, select Legacy SetTimer at 144 Hz, Apply, move the mouse for 20 seconds, and record the rates. Repeat using high-resolution mode and identical appearance. Enable optional features one at a time to assess overhead. Raw Input delivers movement messages as well as button presses; if your high-polling-rate mouse loads the UI thread, disable click circles. The application does not claim synchronized display FPS. Exclusive fullscreen, custom-rendered cursors, mixed DPI and game overlay restrictions may prevent desired behavior. Do not bypass game restrictions. Test on the desktop first.
 
 ## Architecture
 

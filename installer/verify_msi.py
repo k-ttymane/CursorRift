@@ -12,7 +12,7 @@ def require(test, message):
 
 
 def read_table(msi, name):
-    data = subprocess.check_output(['msiinfo', 'export', str(msi), name], text=True)
+    data = subprocess.check_output(['msiinfo', 'export', str(msi), name], text=True, encoding='utf-8')
     rows = list(csv.reader(data.splitlines(), delimiter='\t'))
     require(len(rows) >= 3, name + ' missing IDT header')
     return [dict(zip(rows[0], row)) for row in rows[3:] if row]

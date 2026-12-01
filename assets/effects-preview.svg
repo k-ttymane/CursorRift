@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="430" viewBox="0 0 920 430">
+<defs>
+ <linearGradient id="trail" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff40b4" stop-opacity="0"/><stop offset="1" stop-color="#ff40b4" stop-opacity=".95"/></linearGradient>
+ <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#263334" stroke-width="1"/></pattern>
+ <pattern id="right" width="42" height="12" patternUnits="userSpaceOnUse"><rect width="42" height="12" fill="#00ffff"/><path d="M17 1L24 6 17 11" stroke="#142023" stroke-width="2" fill="none"/></pattern>
+ <pattern id="left" width="42" height="12" patternUnits="userSpaceOnUse"><rect width="42" height="12" fill="#00ffff"/><path d="M24 1L17 6 24 11" stroke="#142023" stroke-width="2" fill="none"/></pattern>
+</defs>
+<rect width="920" height="430" rx="14" fill="#101719"/>
+<text x="28" y="40" fill="#ecf8f4" font-family="sans-serif" font-size="25" font-weight="bold">CursorRift · visual effects</text>
+<text x="28" y="65" fill="#a5b9b8" font-family="sans-serif" font-size="14">Illustration with optional effects enabled, not a runtime screenshot</text>
+<rect x="28" y="84" width="864" height="308" rx="6" fill="#142023"/>
+<rect x="28" y="84" width="864" height="308" rx="6" fill="url(#grid)"/>
+<g opacity=".85"><rect x="28" y="232" width="342" height="12" fill="url(#right)"/><rect x="550" y="232" width="342" height="12" fill="url(#left)"/><rect x="454" y="84" width="12" height="64" fill="#00ffff"/><rect x="454" y="328" width="12" height="64" fill="#00ffff"/><path d="M419 238H501 M460 197V279" stroke="#00ffff" stroke-width="8"/></g>
+<path d="M133 351Q240 371 278 298T389 258Q438 254 460 238" stroke="url(#trail)" stroke-width="10" stroke-linecap="round" fill="none"/>
+<circle cx="460" cy="238" r="58" fill="none" stroke="#00ff00" stroke-width="32" opacity=".67"/>
+<circle cx="277" cy="299" r="31" fill="none" stroke="#ff0000" stroke-width="8" opacity=".62"/>
+<circle cx="674" cy="163" r="31" fill="none" stroke="#305cff" stroke-width="8" opacity=".8"/>
+<g font-family="sans-serif" font-weight="bold" font-size="14" text-anchor="middle" fill="white"><rect x="318" y="273" width="58" height="24" rx="3" fill="#242b2d"/><text x="347" y="290">Ctrl</text><rect x="544" y="273" width="58" height="24" rx="3" fill="#242b2d"/><text x="573" y="290">Shift</text></g>
+<path d="M460 238V259L466 253 472 265 477 262 470 250H480Z" fill="white" stroke="#080e0e" stroke-width="1.4"/>
+<g font-family="sans-serif" font-size="13" fill="#cedbd9"><text x="39" y="105">Inward arrow cutouts</text><text x="620" y="107">Independent click colors</text><text x="42" y="380">Fading mouse trail</text><text x="678" y="380">Held modifier badges</text></g>
+<path d="M374 210H386 M534 210H546" stroke="#eef6f5" stroke-width="1"/><text x="460" y="120" font-family="sans-serif" font-size="13" text-anchor="middle" fill="#cedbd9">Ring + safe zone + inner cross</text>
+</svg>
