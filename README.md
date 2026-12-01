@@ -1,8 +1,8 @@
 # CursorRift
 
-A lightweight Windows cursor halo and full-desktop crosshair with configurable high-frequency updates. Written in C using Win32, with an independent reusable scheduler DLL. No hooks, injection, game-memory access, elevation, telemetry, network access or background installation.
+A lightweight Windows cursor halo and full-desktop crosshair with configurable high-frequency updates. Written in C using Win32, with an independent reusable scheduler DLL. No hooks, injection, game-memory access, telemetry, network access or background installation. The optional MSI is per-user and normally requires no administrator privileges.
 
-**Experimental 0.1.0 source release.** Windows 10 version 1803 or newer for the high-resolution scheduler; Windows 11 recommended. Build on x86_64 Linux, run the resulting 32-bit Windows executable on Windows (including 64-bit Windows). This is not a native Linux overlay.
+**Experimental 0.2.0 release.** Windows 10 version 1803 or newer for the high-resolution scheduler; Windows 11 recommended. Build on x86_64 Linux, run the resulting 32-bit Windows executable on Windows (including 64-bit Windows). This is not a native Linux overlay.
 
 ![CursorRift overlay preview: green ring halo and cyan full-desktop crosshair](assets/cursorrift-preview.svg)
 
@@ -26,49 +26,49 @@ Both configurations use the `i686-w64-mingw32-gcc` cross-compiler. The 32-bit ta
 
 ```sh
 sudo apt update
-sudo apt install -y build-essential gcc-mingw-w64-i686 binutils file git unzip
+sudo apt install -y build-essential gcc-mingw-w64-i686 binutils file git unzip python3 wixl msitools
 ```
 
 ### Arch Linux (x86_64, native)
 
 ```sh
-sudo pacman -Syu --needed base-devel mingw-w64-gcc binutils file git unzip
+sudo pacman -Syu --needed base-devel mingw-w64-gcc binutils file git unzip python msitools
 ```
 
-The MinGW compiler is available from the official Extra repository. No AUR helper, Wine or Windows SDK is required to cross-compile. The native GCC toolchain supplies the portable test compiler and UBSan runtime.
+The MinGW compiler and `msitools` (including `wixl`) are available from the official Extra repository. Ubuntu provides `wixl` separately from `msitools` in Universe. No AUR helper, Wine or Windows SDK is required to cross-compile. The native GCC toolchain supplies the portable test compiler and UBSan runtime.
 
-### Build and test (either distro)
+### Build the Windows MSI (either distro)
 
-From the extracted project directory or a clone:
+From the project directory:
 
 ```sh
-i686-w64-mingw32-gcc --version
+bash build-msi.sh
+```
+
+This runs the portable tests, cross-compiles the EXE and DLL with version resources and icon, builds a self-contained x86 MSI with `wixl`, extracts and verifies the package payload and checks the MSI database tables. The output is `build/CursorRift-0.2.0-x86.msi`, plus `build/CursorRift.exe`, `build/highrefresh.dll`, `build/SHA256SUMS.txt` and `build/exports.txt`. The MSI includes its cabinet, so it needs no external payload. The GitHub Actions **Windows MSI** workflow runs the same script on Ubuntu 24.04 when pushed to `main`, or manually via Actions; download the resulting artifact. It does not publish a GitHub Release.
+
+The build scripts compile with warnings treated as errors. Override `CC` for the host compiler, or `CC_WIN`, `WINDRES` and `OBJDUMP_WIN` for a compatible i686 cross-toolchain. Package version comes from `VERSION`. The package code changes per build, so byte-identical repeat MSI builds are not promised. See [installer documentation](installer/README.md) for versioning, MSI logs, upgrades and release gates.
+
+### Install on Windows
+
+Close any running CursorRift first. Copy **only the MSI** to the Windows machine and double-click it. Use the standard Windows Installer prompts; launch **CursorRift** from the Start menu after installation. The installer is per-user, with a fixed default destination `%LOCALAPPDATA%\Programs\CursorRift`. It installs the executable, the scheduler DLL and the Unlicense text together. It does not create an autostart entry, service or scheduled task. Remove it through Settings > Apps > Installed apps > CursorRift > Uninstall. The package is unsigned; Windows may show a publisher warning. Verify the SHA-256 checksum before installing.
+
+On WSL, open the build directory in Windows Explorer:
+
+```sh
+explorer.exe "$(wslpath -w "$PWD/build")"
+```
+
+On Arch, transfer the MSI to your Windows machine. Arch is a build host, not a native runtime.
+
+### Portable build (no installer)
+
+```sh
 bash test.sh
 bash build.sh
 ```
 
-Outputs in `build/`:
-
-- `CursorRift.exe` — Win32 overlay executable
-- `highrefresh.dll` — paired native scheduler library
-- `SHA256SUMS.txt` — hashes of both Windows binaries
-- `exports.txt` — DLL export inspection
-
-The scripts compile with warnings treated as errors. The portable tests use the host compiler; the Windows build uses MinGW-w64. Override `CC` for the host tests or `CC_WIN` for the cross-compiler if needed. The default Windows target is x86. Keep the DLL and executable together; the application loads the DLL from its own directory. No installer is required.
-
-### Run on Windows
-
-Copy the two Windows binaries into a folder of your choosing and double-click `CursorRift.exe`. Do not replace files belonging to another application. On WSL, you can copy them into your Windows local application data directory with:
-
-```sh
-WIN_APPDATA=$(wslpath "$(powershell.exe -NoProfile -Command '$env:LOCALAPPDATA' | tr -d '\r')")
-DEST="$WIN_APPDATA/CursorRift"
-mkdir -p "$DEST"
-cp build/CursorRift.exe build/highrefresh.dll "$DEST/"
-explorer.exe "$(wslpath -w "$DEST")"
-```
-
-On native Arch, transfer the two files to your Windows machine by any normal file-copy method. The built executable is not a Linux binary.
+Copy `build/CursorRift.exe` and `build/highrefresh.dll` into the same Windows directory and launch the EXE. No installer is needed for this mode. Avoid mixing portable files into the MSI-managed directory, and never replace another application's DLLs.
 
 ## Usage
 

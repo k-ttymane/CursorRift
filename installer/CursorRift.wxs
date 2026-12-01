@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="$(var.ProductCode)" Name="CursorRift" Language="1033"
+           Version="$(var.ProductVersion)" Manufacturer="CursorRift"
+           UpgradeCode="9a597040-ac2f-4e10-bf5b-3a1c4b3559c7">
+    <Package Id="*" InstallerVersion="200" Compressed="yes"
+             InstallScope="perUser" Description="CursorRift Windows cursor overlay" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of CursorRift is already installed." />
+    <Media Id="1" Cabinet="CursorRift.cab" EmbedCab="yes" />
+    <Icon Id="CursorRift.ico" SourceFile="cursorrift.ico" />
+    <Property Id="ARPPRODUCTICON" Value="CursorRift.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/k-ttymane/CursorRift" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="UserProgramsFolder" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="CursorRift">
+            <Component Id="AppFiles" Guid="fe39b519-6288-42b1-95ce-150739f9b520">
+              <File Id="CursorRiftExe" Name="CursorRift.exe" Source="CursorRift.exe" />
+              <RegistryValue Root="HKCU" Key="Software\CursorRift\Installer" Name="Application" Type="integer" Value="1" KeyPath="yes" />
+              <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+            </Component>
+            <Component Id="SchedulerFiles" Guid="29066be4-99a6-4646-b82d-2cf539a9a4eb">
+              <File Id="SchedulerDll" Name="highrefresh.dll" Source="highrefresh.dll" />
+              <RegistryValue Root="HKCU" Key="Software\CursorRift\Installer" Name="Scheduler" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
+            <Component Id="LicenseFiles" Guid="0f774f3c-a053-4446-91b8-767c2300d977">
+              <File Id="LicenseText" Name="UNLICENSE.txt" Source="UNLICENSE.txt" />
+              <RegistryValue Root="HKCU" Key="Software\CursorRift\Installer" Name="License" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="StartMenuShortcut" Guid="352e7bd0-8291-4f00-9adb-f5e51d9dfd4b">
+          <Shortcut Id="CursorRiftStartMenu" Name="CursorRift" Description="High-refresh cursor halo and crosshair"
+                    Target="[#CursorRiftExe]" WorkingDirectory="INSTALLFOLDER" Advertise="no" />
+          <RegistryValue Root="HKCU" Key="Software\CursorRift\Installer" Name="Shortcut" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </Directory>
+    <Feature Id="MainFeature" Title="CursorRift" Level="1">
+      <ComponentRef Id="AppFiles" />
+      <ComponentRef Id="SchedulerFiles" />
+      <ComponentRef Id="LicenseFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Product>
+</Wix>

@@ -1,0 +1,30 @@
+#include <windows.h>
+#include "version.h"
+1 VERSIONINFO
+ FILEVERSION CR_VERSION_NUM
+ PRODUCTVERSION CR_VERSION_NUM
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS 0
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_DLL
+ FILESUBTYPE 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "CursorRift\0"
+            VALUE "FileDescription", "CursorRift High-Resolution Scheduler\0"
+            VALUE "FileVersion", CR_VERSION_STR "\0"
+            VALUE "InternalName", "highrefresh\0"
+            VALUE "OriginalFilename", "highrefresh.dll\0"
+            VALUE "ProductName", "CursorRift\0"
+            VALUE "ProductVersion", CR_VERSION_STR "\0"
+            VALUE "LegalCopyright", "Released under the Unlicense\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

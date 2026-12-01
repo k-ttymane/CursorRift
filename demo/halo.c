@@ -6,6 +6,7 @@
 #include <wchar.h>
 #include <math.h>
 #include "geometry.h"
+#include "version.h"
 #include "../src/highrefresh.h"
 
 /* Independent desktop halo. No target process access or input hooks. */
@@ -285,11 +286,12 @@ int WINAPI WinMain(HINSTANCE inst,HINSTANCE prev,LPSTR cmd,int show) {
     if(!dll) goto bad_dll;
     LOAD(start,"HS_Start"); LOAD(stop,"HS_Stop"); LOAD(status,"HS_Status"); LOAD(last_error,"HS_LastError"); LOAD(skipped,"HS_Skipped");
     wc.hInstance=inst; wc.lpfnWndProc=panel_proc; wc.lpszClassName=L"CursorRiftPanel";
+    wc.hIcon=LoadIconW(inst,MAKEINTRESOURCEW(1));
     wc.hCursor=LoadCursorW(NULL,MAKEINTRESOURCEW(32512)); wc.hbrBackground=(HBRUSH)(COLOR_BTNFACE+1);
     if(!RegisterClassW(&wc)) goto done;
     wc.lpfnWndProc=halo_proc; wc.lpszClassName=L"CursorRiftLayer"; wc.hbrBackground=NULL;
     if(!RegisterClassW(&wc)) goto done;
-    panel=CreateWindowExW(0,L"CursorRiftPanel",L"CursorRift 0.1.0",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,
+    panel=CreateWindowExW(0,L"CursorRiftPanel",L"CursorRift " CR_VERSION_WSTR,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,
                           CW_USEDEFAULT,CW_USEDEFAULT,670,405,NULL,NULL,inst,NULL);
     if(!panel) goto done;
     for(int i=0;i<LAYER_COUNT;++i) {
