@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="480" viewBox="0 0 960 480" role="img" aria-labelledby="title desc">
+  <title id="title">CursorRift overlay preview</title>
+  <desc id="desc">A bright green cursor halo and cyan crosshair with a central gap on a dark desktop. Both effects have configurable size, color and transparency.</desc>
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#fff" stroke-opacity=".045"/></pattern>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#172321"/><stop offset="1" stop-color="#0c1114"/></linearGradient>
+    <clipPath id="clip"><rect x="24" y="100" width="912" height="296" rx="10"/></clipPath>
+  </defs>
+  <rect width="960" height="480" rx="18" fill="#101719"/>
+  <text x="30" y="45" fill="#f4f8f7" font-family="system-ui, sans-serif" font-weight="700" font-size="30">CursorRift</text>
+  <text x="30" y="72" fill="#9bafac" font-family="system-ui, sans-serif" font-size="16">Find your cursor. Not your bottleneck.</text>
+  <text x="930" y="45" fill="#a0b7b3" font-family="monospace" font-size="13" text-anchor="end">ILLUSTRATIVE PREVIEW</text>
+  <g clip-path="url(#clip)">
+    <rect x="24" y="100" width="912" height="296" fill="url(#bg)"/>
+    <rect x="24" y="100" width="912" height="296" fill="url(#grid)"/>
+    <g fill="#9fb3b0" opacity=".09">
+      <rect x="64" y="136" width="232" height="14" rx="3"/><rect x="64" y="166" width="320" height="7" rx="3"/><rect x="64" y="183" width="240" height="7" rx="3"/>
+      <rect x="690" y="308" width="190" height="10" rx="3"/><rect x="690" y="330" width="158" height="7" rx="3"/><rect x="690" y="347" width="210" height="7" rx="3"/>
+    </g>
+    <path d="M24 248H380 M580 248H936 M480 100V148 M480 348V396" fill="none" stroke="#00ffff" stroke-width="5"/>
+    <circle cx="480" cy="248" r="64" fill="none" stroke="#00ff00" stroke-width="40" stroke-opacity=".67"/>
+    <path d="M480 248V280L489 273L498 291L506 287L497 269H511Z" fill="#fff" stroke="#070a0b" stroke-width="2" stroke-linejoin="round"/>
+  </g>
+  <rect x="24" y="100" width="912" height="296" rx="10" fill="none" stroke="#334644"/>
+  <g font-family="system-ui, sans-serif" font-size="15">
+    <circle cx="36" cy="427" r="5" fill="#00ff00"/><text x="50" y="432" fill="#d1dfdc">Ring: diameter, thickness, color, transparency</text>
+    <circle cx="500" cy="427" r="5" fill="#00ffff"/><text x="514" y="432" fill="#d1dfdc">Crosshair: gap, width, color, transparency</text>
+    <text x="30" y="458" fill="#8ea5a1" font-size="13">144 Hz requested by default · 10–500 Hz selectable · Click-through Win32 overlay</text>
+  </g>
+</svg>
