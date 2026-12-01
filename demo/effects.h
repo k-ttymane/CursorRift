@@ -4,8 +4,8 @@
 #include <stddef.h>
 #include <math.h>
 #include "geometry.h"
-#define CR_TRAIL_EDGE 1024
-#define CR_TRAIL_CAP 512
+#define CR_TRAIL_EDGE 2048
+#define CR_TRAIL_CAP 1024
 #define CR_CLICK_CAP 16
 #define CR_TRAIL_WORK 150000
 
@@ -16,6 +16,10 @@ static inline unsigned cr_fade(double age, double duration, unsigned alpha) {
     if (age <= 0) return alpha;
     return (unsigned)(alpha * (1.0-age/duration)+0.5);
 }
+static inline unsigned cr_idle_alpha(int enabled,double age,int delay,int duration) {
+    return enabled?cr_fade(age-delay,duration,255):255;
+}
+static inline unsigned cr_scale_alpha(unsigned a,unsigned b) { return (a*b+127u)/255u; }
 static inline double cr_coverage(double x) { return x<0?0:x>1?1:x; }
 static inline double cr_ring_coverage(double distance, double outer, double inner) {
     double c=outer+0.5-distance;
@@ -30,19 +34,21 @@ static inline int cr_inside_cross(int x,int y,int diameter,int inner_diameter,in
 }
 static inline int cr_gap(int outer, int safe) { return (outer+1)/2+safe; }
 /* Chevron mask, contained entirely inside a bar. */
-static inline int cr_arrow_cut(int along, int across, int thickness) {
+static inline int cr_arrow_cut(int along, int across, int thickness,int stroke) {
     if(thickness<5) return 0;
     int half=thickness/2, period=thickness*4;
     int d=across-half; if(d<0) d=-d;
     int phase=along%period;
     int tip=thickness*2-d;
-    return phase>=tip-((thickness>=16)?2:1) && phase<=tip;
+    int span=stroke?stroke:((thickness>=16)?3:2);
+    if(span>thickness) span=thickness;
+    return phase>=tip-span+1 && phase<=tip;
 }
 /* Chevron pixels replace (rather than alpha-compose over) bar pixels,
  * preserving the old transparent cutout behavior at 100% transparency. */
-static inline uint32_t cr_bar_pixel(int along,int across,int thickness,int arrows,
+static inline uint32_t cr_bar_pixel(int along,int across,int thickness,int arrows,int stroke,
         uint32_t bar,uint32_t chevron) {
-    return arrows&&cr_arrow_cut(along,across,thickness)?chevron:bar;
+    return arrows&&cr_arrow_cut(along,across,thickness,stroke)?chevron:bar;
 }
 static inline void cr_trail_prune(CrTrail *t,double now,int fade) {
     int n=0;

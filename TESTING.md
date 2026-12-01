@@ -72,3 +72,17 @@ Windows checks before release:
 - Hold each modifier at 8 and 96 px text scale, including near screen edges. Check live changes, restart persistence, Defaults, tray behavior and MSI upgrade.
 
 Portable tests do not exercise Windows messages, sliders, registry migration, GDI or actual installer behavior. No Windows cross-compile or MSI generation was performed in this environment.
+
+## 0.4.2 release gates
+
+Portable tests pass 12,100 idle timing cases, 65,536 alpha-product cases, 66,560 variable chevron stroke cases, hold-time pruning and raster boundary tests, plus all prior timing, geometry and rasterizer tests. These tests do not execute the Windows compositor.
+
+Windows manual tests (outstanding):
+
+- Move the cursor across the taskbar, including auto-hide, secondary displays, Start/menu transitions, switching applications, and Explorer restart. Verify focus and clicks go to the underlying window. Check windowed and borderless games only where overlays are permitted. System UI/exclusive fullscreen may override topmost.
+- Set chevrons to 1, 2, 8 and 32 px on several bar widths; verify clipping, colors and opacity; Auto must match earlier default.
+- Test trail max path 0/100/2000/8000 px with hold 0/1000/5000 ms and fade 1/350/1000 ms. Verify age starts at creation, stationary expiration, large jumps and limits.
+- With ring, bars, badges, trail and click circles enabled, enable idle fade; test delay 0/1500/30000 ms and fade 1/300/10000 ms. Verify all effects fade, wake on movement, preserve local alpha, and do not reappear after manually hiding. Disable idle fade while fully hidden; confirm restoration. Test close-to-tray, scheduler switch, display change, rapid slider edits and application exit during fade. Check GDI/handle counts across rebuilds and high-rate load.
+- Confirm settings persist across restart and upgrade. Fresh installs must have idle fade off, hold 0 and automatic chevron width. Build MSI, install, upgrade and uninstall according to installer gates above.
+
+This release was not cross-compiled or run on Windows in the authoring environment.

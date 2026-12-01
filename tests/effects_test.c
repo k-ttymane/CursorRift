@@ -16,6 +16,30 @@ int main(void) {
     CrSettings s=cr_defaults();assert(cr_valid_settings(s));assert(s.left_rgb==0xff0000&&s.right_rgb==0x0000ff&&s.trail_rgb==0xff40b4);
     s.inner=s.outer;assert(!cr_valid_settings(s));s=cr_defaults();s.left_fade=1000;assert(cr_valid_settings(s));s.left_fade=1001;assert(!cr_valid_settings(s));
     s=cr_defaults();s.line=64;assert(cr_valid_settings(s));s.line=65;assert(!cr_valid_settings(s));
+    unsigned idle_cases=0;
+    for(int delay=0;delay<=30000;delay+=250) for(int duration=1;duration<=10000;duration+=101) {
+        assert(cr_idle_alpha(0,100000,delay,duration)==255);
+        assert(cr_idle_alpha(1,0,delay,duration)==255);
+        assert(cr_idle_alpha(1,delay,delay,duration)==255);
+        assert(cr_idle_alpha(1,delay+duration/2.0,delay,duration)==128);
+        assert(cr_idle_alpha(1,delay+duration,delay,duration)==0);
+        ++idle_cases;
+    }
+    for(unsigned a=0;a<=255;++a) for(unsigned b=0;b<=255;++b) {
+        unsigned c=cr_scale_alpha(a,b);assert(c<=a&&c<=b);
+        assert(cr_scale_alpha(a,255)==a&&cr_scale_alpha(a,0)==0);
+    }
+    CrTrail held={0};cr_trail_add(&held,0,0,0);cr_trail_add(&held,20,0,100);
+    cr_trail_prune(&held,1000-1000,350);assert(held.count==2);
+    cr_trail_prune(&held,1350-1000,350);assert(held.count==1);
+    cr_trail_prune(&held,1450-1000,350);assert(held.count==0);
+    uint32_t hold_pixels[32*32]={0};CrSample point={16,16,0};
+    cr_capsule(hold_pixels,32,32,32,point,point,1000-1000,350,6,0xff40b4,255);
+    assert(hold_pixels[16*32+16]>>24==255);
+    memset(hold_pixels,0,sizeof(hold_pixels));
+    cr_capsule(hold_pixels,32,32,32,point,point,1175-1000,350,6,0xff40b4,255);
+    assert(hold_pixels[16*32+16]>>24==128);
+    printf("PASS: %u idle fade cases, 65536 alpha combinations and trail hold boundaries.\n",idle_cases);
     for(int d=1;d<=1000;++d) {
         assert(cr_fade(-1,d,255)==255&&cr_fade(0,d,255)==255&&cr_fade(d,d,255)==0);
         unsigned prev=255;
@@ -23,7 +47,7 @@ int main(void) {
     }
     for(int d=16;d<=512;++d) for(int safe=0;safe<=512;++safe) assert(cr_gap(d,safe)>=d/2.0+safe);
     for(int width=1;width<=64;++width) {
-        int count=0;for(int x=0;x<width*4;++x) for(int y=0;y<width;++y) count+=cr_arrow_cut(x,y,width);
+        int count=0;for(int x=0;x<width*4;++x) for(int y=0;y<width;++y) count+=cr_arrow_cut(x,y,width,0);
         assert(width>=5?count>0&&count<width*width*4:count==0);
     }
     assert(cr_ring_coverage(0,84,44)==0);assert(cr_ring_coverage(60,84,44)==1);assert(cr_ring_coverage(90,84,44)==0);

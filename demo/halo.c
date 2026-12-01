@@ -65,7 +65,10 @@ static COLORREF custom_colors[16];
 
 typedef struct { HDC dc; HBITMAP bitmap; HGDIOBJ old; uint32_t *pixels; int w,h; } Surface;
 typedef struct { BOOL active; int side; POINT p; double birth; } Click;
-static Surface trail_surface,click_surfaces[2];
+static Surface trail_surface,click_surfaces[2],layer_surfaces[LAYER_COUNT],badge_surfaces[MOD_COUNT];
+static unsigned overlay_alpha=255;
+static double last_activity,last_raise;
+static BOOL idle_reset=TRUE,static_dirty,stack_dirty=TRUE;
 static CrTrail trail;
 static Click clicks[CR_CLICK_CAP];
 static BOOL trail_shown;
@@ -117,7 +120,7 @@ static BOOL layer_enabled(int i) {
 }
 static void show_layers(BOOL show) {
     for(int i=0;i<LAYER_COUNT;++i) if(layers[i])
-        ShowWindow(layers[i],show&&configured&&layer_enabled(i)?SW_SHOWNOACTIVATE:SW_HIDE);
+        ShowWindow(layers[i],show&&configured&&overlay_alpha&&layer_enabled(i)?SW_SHOWNOACTIVATE:SW_HIDE);
     if(!show) for(int i=0;i<MOD_COUNT;++i) {
         if(badges[i]) ShowWindow(badges[i],SW_HIDE);
         mod_shown[i]=FALSE;
@@ -158,10 +161,13 @@ static BOOL make_layer(int i,OverlayRect r) {
         for(int y=0;y<r.h;++y) for(int x=0;x<r.w;++x) {
             int along=i==LEFT_ARM?x:i==RIGHT_ARM?r.w-1-x:i==TOP_ARM?y:r.h-1-y;
             int across=(i==LEFT_ARM||i==RIGHT_ARM)?y:x;
-            s.pixels[(size_t)y*r.w+x]=cr_bar_pixel(along,across,cfg.line,cfg.arrows,color,chevron);
+            s.pixels[(size_t)y*r.w+x]=cr_bar_pixel(along,across,cfg.line,cfg.arrows,cfg.arrow_width,color,chevron);
         }
     }
-    ok=upload(layers[i],&s,r,255);surface_free(&s);return ok;
+    ok=upload(layers[i],&s,r,255);
+    if(ok) { surface_free(&layer_surfaces[i]);layer_surfaces[i]=s; }
+    else surface_free(&s);
+    return ok;
 }
 static BOOL move_layers(POINT p) {
     OverlayRect r[LAYER_COUNT];int count=0;
@@ -207,17 +213,21 @@ static BOOL make_badge(int i,POINT p) {
     for(size_t j=0;j<(size_t)s.w*s.h;++j) s.pixels[j]=overlay_pixel(s.pixels[j]&0xffffffu,235);
     ok=upload(badges[i],&s,r,255);
 done:
-    surface_free(&s);return ok;
+    if(ok) { surface_free(&badge_surfaces[i]);badge_surfaces[i]=s; }
+    else surface_free(&s);
+    return ok;
 }
-static void update_badges(POINT p,BOOL moved) {
+static void update_badges(POINT p,BOOL moved,BOOL alpha_changed) {
     for(int i=0;i<MOD_COUNT;++i) {
         BOOL show=mod_enabled(i)&&mod_pressed(i);
         if(show) {
-            if(moved||!mod_shown[i]) {
+            if(moved||!mod_shown[i]||alpha_changed) {
                 OverlayRect r=badge_rect(i,p);
-                if(!SetWindowPos(badges[i],NULL,r.x,r.y,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE)) move_failed=TRUE;
+                if(alpha_changed||!mod_shown[i]) {
+                    if(!upload(badges[i],&badge_surfaces[i],r,overlay_alpha)) move_failed=TRUE;
+                } else if(!SetWindowPos(badges[i],NULL,r.x,r.y,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE)) move_failed=TRUE;
             }
-            if(!mod_shown[i]) ShowWindow(badges[i],SW_SHOWNOACTIVATE);
+            if(!mod_shown[i]) { ShowWindow(badges[i],SW_SHOWNOACTIVATE);stack_dirty=TRUE; }
         } else if(mod_shown[i]) ShowWindow(badges[i],SW_HIDE);
         mod_shown[i]=show;
     }
@@ -225,6 +235,9 @@ static void update_badges(POINT p,BOOL moved) {
 static BOOL rebuild_layers(void) {
     POINT p;OverlayRect r[LAYER_COUNT];
     show_layers(FALSE);clear_effects();configured=FALSE;
+    overlay_alpha=255;idle_reset=TRUE;static_dirty=FALSE;stack_dirty=TRUE;
+    for(int i=0;i<LAYER_COUNT;++i) surface_free(&layer_surfaces[i]);
+    for(int i=0;i<MOD_COUNT;++i) surface_free(&badge_surfaces[i]);
     vx=GetSystemMetrics(SM_XVIRTUALSCREEN);vy=GetSystemMetrics(SM_YVIRTUALSCREEN);
     vw=GetSystemMetrics(SM_CXVIRTUALSCREEN);vh=GetSystemMetrics(SM_CYVIRTUALSCREEN);
     if(vw<1||vh<1||vw>32768||vh>32768||!GetCursorPos(&p)) return FALSE;
@@ -247,7 +260,7 @@ static BOOL rebuild_layers(void) {
 }
 static void update_trail(POINT p,BOOL moved,double now) {
     if(!cfg.trail||cfg.trail_trans==100||!trail_surface.dc) return;
-    cr_trail_prune(&trail,now,cfg.trail_fade);
+    cr_trail_prune(&trail,now-cfg.trail_hold,cfg.trail_fade);
     if(moved) {
         if(!trail.count&&had_position) cr_trail_add(&trail,previous.x,previous.y,now);
         cr_trail_add(&trail,p.x,p.y,now);
@@ -267,11 +280,10 @@ static void update_trail(POINT p,BOOL moved,double now) {
         unsigned cost=cr_capsule_cost(a,b,cfg.trail_width);
         if(cost>budget) break;
         budget-=cost;
-        cr_capsule(trail_surface.pixels,trail_surface.w,r.w,r.h,a,b,now,cfg.trail_fade,cfg.trail_width,(unsigned)cfg.trail_rgb,alpha);
+        cr_capsule(trail_surface.pixels,trail_surface.w,r.w,r.h,a,b,now-cfg.trail_hold,cfg.trail_fade,cfg.trail_width,(unsigned)cfg.trail_rgb,alpha);
     }
-    if(!upload(trail_window,&trail_surface,r,255)) { move_failed=TRUE;return; }
-    if(!trail_shown) { ShowWindow(trail_window,SW_SHOWNOACTIVATE);trail_shown=TRUE;
-        if(layer_enabled(RING)) (void)SetWindowPos(trail_window,layers[RING],0,0,0,0,SWP_NOSIZE|SWP_NOMOVE|SWP_NOACTIVATE); }
+    if(!upload(trail_window,&trail_surface,r,overlay_alpha)) { move_failed=TRUE;return; }
+    if(!trail_shown) { ShowWindow(trail_window,SW_SHOWNOACTIVATE);trail_shown=TRUE;stack_dirty=TRUE; }
 }
 static BOOL draw_click(int i,unsigned alpha) {
     Click *c=&clicks[i];Surface *s=&click_surfaces[c->side];
@@ -284,14 +296,14 @@ static void add_click(int side,POINT p,double now) {
     for(int j=0;j<CR_CLICK_CAP;++j) if(!clicks[j].active) { i=j;break; }
     if(i<0) { i=0;for(int j=1;j<CR_CLICK_CAP;++j) if(clicks[j].birth<clicks[i].birth) i=j; }
     clicks[i]=(Click){TRUE,side,p,now};
-    if(draw_click(i,255)) ShowWindow(click_windows[i],SW_SHOWNOACTIVATE);
+    if(draw_click(i,255)) { ShowWindow(click_windows[i],SW_SHOWNOACTIVATE);stack_dirty=TRUE; }
     else { clicks[i].active=FALSE;ShowWindow(click_windows[i],SW_HIDE);move_failed=TRUE; }
 }
 static void update_clicks(double now) {
     for(int i=0;i<CR_CLICK_CAP;++i) if(clicks[i].active) {
         unsigned a=cr_fade(now-clicks[i].birth,clicks[i].side?cfg.right_fade:cfg.left_fade,255);
         if(!a) { clicks[i].active=FALSE;ShowWindow(click_windows[i],SW_HIDE); }
-        else if(!draw_click(i,a)) { move_failed=TRUE;clicks[i].active=FALSE;ShowWindow(click_windows[i],SW_HIDE); }
+        else if(!draw_click(i,cr_scale_alpha(a,overlay_alpha))) { move_failed=TRUE;clicks[i].active=FALSE;ShowWindow(click_windows[i],SW_HIDE); }
     }
 }
 static BOOL raw_input(BOOL enable) {
@@ -309,9 +321,29 @@ static void handle_raw(LPARAM b) {
     if(!(flags&(RI_MOUSE_LEFT_BUTTON_DOWN|RI_MOUSE_RIGHT_BUTTON_DOWN))) return;
     POINT p;LARGE_INTEGER q;
     if(!GetCursorPos(&p)||!QueryPerformanceCounter(&q)) return;
-    double now=qpc_ms(q);
+    double now=qpc_ms(q);last_activity=now;
     if(flags&RI_MOUSE_LEFT_BUTTON_DOWN) add_click(0,p,now);
     if(flags&RI_MOUSE_RIGHT_BUTTON_DOWN) add_click(1,p,now);
+}
+/* Reassert the visible overlay stack without activating any window. Normal
+   movement retains SWP_NOZORDER; the shell can otherwise get above us. */
+static void raise_one(HWND w) {
+    if(w&&IsWindowVisible(w)&&!SetWindowPos(w,HWND_TOPMOST,0,0,0,0,
+        SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOOWNERZORDER)) move_failed=TRUE;
+}
+static void raise_overlay(void) {
+    raise_one(trail_window);
+    for(int i=0;i<LAYER_COUNT;++i) raise_one(layers[i]);
+    for(int i=0;i<CR_CLICK_CAP;++i) raise_one(click_windows[i]);
+    for(int i=0;i<MOD_COUNT;++i) raise_one(badges[i]);
+}
+/* Only reupload cached static bitmaps when the global alpha changes. */
+static BOOL refresh_alpha(POINT p) {
+    OverlayRect r[LAYER_COUNT];
+    cr_gap_geometry(r,p.x,p.y,vx,vy,vw,vh,cfg.safe,cfg.safe_y,cfg.gap_percent,cfg.line,cfg.outer);
+    for(int i=0;i<LAYER_COUNT;++i) if(layer_enabled(i))
+        if(!upload(layers[i],&layer_surfaces[i],r[i],overlay_alpha)) return FALSE;
+    return TRUE;
 }
 static void CALLBACK tick(void) {
     LARGE_INTEGER q;POINT p;
@@ -324,11 +356,27 @@ static void CALLBACK tick(void) {
     if(!visible||!configured||!GetCursorPos(&p)) return;
     double now=qpc_ms(q);
     BOOL moved=!had_position||p.x!=previous.x||p.y!=previous.y;
-    update_trail(p,moved,now);update_clicks(now);update_badges(p,moved);
-    if(moved) {
-        if(move_layers(p)) { previous=p;had_position=TRUE;++moves; }
-        else move_failed=TRUE;
+    if(moved||idle_reset) { last_activity=now;idle_reset=FALSE; }
+    unsigned next=cr_idle_alpha(cfg.idle_fade,now-last_activity,cfg.idle_delay,cfg.idle_duration);
+    BOOL alpha_changed=next!=overlay_alpha;
+    BOOL woke=overlay_alpha==0&&next>0;
+    overlay_alpha=next;
+    if(!overlay_alpha) {
+        if(alpha_changed) { show_layers(FALSE);clear_effects(); }
+        previous=p;had_position=TRUE;return;
     }
+    if(alpha_changed||static_dirty) {
+        static_dirty=!refresh_alpha(p);
+        if(static_dirty) move_failed=TRUE;
+        else if(moved) ++moves;
+        if(woke) show_layers(TRUE);
+    } else if(moved) {
+        if(move_layers(p)) ++moves;
+        else { move_failed=TRUE;static_dirty=TRUE; }
+    }
+    update_trail(p,moved,now);update_clicks(now);update_badges(p,moved,alpha_changed);
+    previous=p;had_position=TRUE;
+    if(woke||stack_dirty||now-last_raise>=250.0) { raise_overlay();last_raise=now;stack_dirty=FALSE; }
 }
 static BOOL stop_mode(void) {
     KillTimer(panel,T_LEGACY);active=FALSE;show_layers(FALSE);clear_effects();
@@ -544,7 +592,7 @@ static void sync_ring_fields(void) {
 }
 static BOOL start_mode(void) {
     modern=cfg.mode!=0;hz=cfg.rate_hz;
-    ticks=moves=0;worst_ms=0;had_position=FALSE;
+    ticks=moves=0;worst_ms=0;had_position=FALSE;idle_reset=TRUE;last_raise=-250;
     if(!QueryPerformanceCounter(&epoch)) { report_runtime(L"QPC unavailable",GetLastError());return FALSE; }
     if(modern) {
         if(!start(hz,tick)) { report_runtime(L"High-resolution scheduler failed (no silent fallback)",(DWORD)last_error());return FALSE; }
@@ -571,6 +619,7 @@ static BOOL commit_controls(BOOL force) {
         fill_controls(cfg);applying=FALSE;display_status();return TRUE;
     }
     BOOL gap_changed=cfg.safe!=next.safe||cfg.safe_y!=next.safe_y||cfg.gap_percent!=next.gap_percent;
+    if(cfg.idle_fade!=next.idle_fade||cfg.idle_delay!=next.idle_delay||cfg.idle_duration!=next.idle_duration) idle_reset=TRUE;
     cfg=next;sync_ring_fields();sync_sliders();queue_save();
     runtime_error[0]=0;move_failed=FALSE;
     if(rebuild&&!rebuild_layers()) {
@@ -585,7 +634,7 @@ static BOOL commit_controls(BOOL force) {
     if(restart&&!start_mode()) { (void)raw_input(FALSE);goto finish; }
     if(cfg.trail_length) cr_trail_limit(&trail,cfg.trail_length);
 finish:
-    if(rebuild||restart||!active) show_layers(visible&&active&&configured);
+    if(rebuild||restart||!active) { show_layers(visible&&active&&configured);if(visible&&active&&configured) raise_overlay(); }
     applying=FALSE;display_status();return TRUE;
 }
 static void queue_edit(void) {
@@ -675,16 +724,16 @@ static BOOL create_fields(void) {
     SendMessageW(thick_edit,EM_SETLIMITTEXT,5,0);
     if(!page_control(0,L"STATIC",L"Thickness and diameters stay linked.\r\nGap uses pixels or % of remaining space per arm; capped at half.\r\nTransparency: 0 = opaque, 100 = invisible.",0,12,320,465,72,0)) return FALSE;
     if(!page_control(1,L"STATIC",L"Circles stay at the click location and fade linearly. Very short fades may not be visible.",0,12,250,940,40,0)) return FALSE;
-    if(!page_control(2,L"STATIC",L"Fade controls lifetime; max path controls distance (0 = Auto).\r\nPerformance limits can shorten the trail. It fades even when stopped.",0,12,320,940,50,0)) return FALSE;
+    if(!page_control(2,L"STATIC",L"Hold keeps each segment visible before fading; max path caps distance (0 = Auto).\r\nPerformance limits can shorten the trail. It fades even when stopped.",0,12,360,940,50,0)) return FALSE;
     if(!page_control(3,L"STATIC",L"Only selected, currently held modifiers appear beside the ring.\r\nBadge scale changes text and badge dimensions. No keyboard hook or keystroke history.",0,12,310,940,50,0)) return FALSE;
-    if(!page_control(4,L"STATIC",L"Tray icon: double-click to reopen settings; right-click for menu.\r\nExit always quits. If the tray icon is unavailable, the window stays accessible.\r\nPreferences save automatically; no startup entry is created.",0,12,180,940,80,0)) return FALSE;
+    if(!page_control(4,L"STATIC",L"Tray icon: double-click to reopen settings; right-click for menu.\r\nIdle fade is optional. Mouse movement restores visibility; enabled click effects also wake it.\r\nExit always quits. Settings save automatically; no startup entry is created.",0,12,300,940,80,0)) return FALSE;
     return TRUE;
 }
 static void toggle_visible(void) {
     finish_edit();persist_now();
-    visible=!visible;had_position=FALSE;clear_effects();
+    visible=!visible;had_position=FALSE;idle_reset=TRUE;clear_effects();
     if(visible&&configured&&active) { POINT p;if(GetCursorPos(&p)) (void)move_layers(p); }
-    show_layers(visible&&active);SetWindowTextW(hide_button,visible?L"Hide overlay":L"Show overlay");
+    show_layers(visible&&active);if(visible&&active) raise_overlay();SetWindowTextW(hide_button,visible?L"Hide overlay":L"Show overlay");
     if(!raw_input(visible&&active&&configured&&(cfg.left||cfg.right))) move_failed=TRUE;
 }
 static NOTIFYICONDATAW tray_data(HWND w) {
@@ -735,6 +784,7 @@ static LRESULT CALLBACK panel_proc(HWND w,UINT m,WPARAM a,LPARAM b) {
     if(taskbar_created&&m==taskbar_created&&settings_ready&&!exiting) {
         tray_added=FALSE;tray_add(w);
         if(!tray_added&&tray_hidden) open_panel(w);
+        if(visible&&active) raise_overlay();
         return 0;
     }
     switch(m) {
@@ -814,7 +864,7 @@ static LRESULT CALLBACK panel_proc(HWND w,UINT m,WPARAM a,LPARAM b) {
         if(a==T_SAVE) { persist_now();display_status(); }
         return 0;
     case WM_DISPLAYCHANGE:
-        if(active&&configured) { if(!rebuild_layers()) { move_failed=TRUE;show_layers(FALSE); } else show_layers(visible); }
+        if(active&&configured) { if(!rebuild_layers()) { move_failed=TRUE;show_layers(FALSE); } else { show_layers(visible);if(visible) raise_overlay(); } }
         return 0;
     case WM_CLOSE:
         if(exiting||applying) return 0;
@@ -894,6 +944,8 @@ done:
     if(dll&&status&&stop&&status()!=0&&!stop()) return 1;
     if(panel&&IsWindow(panel)) (void)raw_input(FALSE);
     surface_free(&trail_surface);for(int i=0;i<2;++i) surface_free(&click_surfaces[i]);
+    for(int i=0;i<LAYER_COUNT;++i) surface_free(&layer_surfaces[i]);
+    for(int i=0;i<MOD_COUNT;++i) surface_free(&badge_surfaces[i]);
     for(int i=0;i<CR_CLICK_CAP;++i) if(click_windows[i]) DestroyWindow(click_windows[i]);
     for(int i=0;i<MOD_COUNT;++i) if(badges[i]) DestroyWindow(badges[i]);
     for(int i=0;i<LAYER_COUNT;++i) if(layers[i]) DestroyWindow(layers[i]);

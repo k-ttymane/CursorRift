@@ -22,9 +22,9 @@ int main(void) {
         assert(cr_scheduler_changed(d,s)==(s.rate_hz!=144));assert(!cr_surfaces_changed(d,s));
     }
     s=d;s.rate_hz=1001;assert(!cr_valid_settings(s));s.rate_hz=123;assert(!cr_valid_settings(s));
-    s=d;s.close_to_tray=0;s.minimize_to_tray=1;s.trail_length=2000;
+    s=d;s.close_to_tray=0;s.minimize_to_tray=1;s.trail_length=8000;
     assert(cr_valid_settings(s)&&!cr_settings_equal(d,s)&&!cr_scheduler_changed(d,s)&&!cr_surfaces_changed(d,s));
-    s.trail_length=2001;assert(!cr_valid_settings(s));
+    s.trail_length=8001;assert(!cr_valid_settings(s));
     s=d;s.ring_rgb=0xabcdef;assert(cr_surfaces_changed(d,s)&&!cr_scheduler_changed(d,s));
     s=d;s.mode=0;assert(cr_scheduler_changed(d,s)&&!cr_surfaces_changed(d,s));
     s=d;s.trail_trans=100;assert(cr_surfaces_changed(d,s));s.trail_trans=50;assert(!cr_surfaces_changed(d,s));
@@ -36,15 +36,32 @@ int main(void) {
     s.safe=16384;assert(cr_valid_settings(s));s.safe=16385;assert(!cr_valid_settings(s));
     s=d;s.mod_size=96;assert(cr_valid_settings(s)&&cr_surfaces_changed(d,s));s.mod_size=97;assert(!cr_valid_settings(s));
     s=d;s.arrow_trans=0;s.arrow_rgb=0xff0000;assert(cr_valid_settings(s)&&cr_surfaces_changed(d,s)&&!cr_scheduler_changed(d,s));
+    assert(d.idle_fade==0&&d.trail_hold==0&&d.arrow_width==0);
+    s=d;s.idle_fade=1;s.idle_delay=30000;s.idle_duration=10000;s.trail_hold=5000;
+    assert(cr_valid_settings(s)&&!cr_surfaces_changed(d,s)&&!cr_scheduler_changed(d,s));
+    s.idle_duration=0;assert(!cr_valid_settings(s));s=d;s.trail_hold=5001;assert(!cr_valid_settings(s));
+    s=d;s.arrow_width=32;assert(cr_valid_settings(s)&&cr_surfaces_changed(d,s));
+    s.arrow_width=33;assert(!cr_valid_settings(s));
     unsigned arrow_checks=0;
     for(int width=1;width<=64;++width) for(int along=0;along<width*4;++along) for(int across=0;across<width;++across) {
         uint32_t bar=overlay_pixel(0x00ffff,123),chevron=overlay_pixel(0xff0000,255);
-        assert(cr_bar_pixel(along,across,width,0,bar,chevron)==bar);
-        assert(cr_bar_pixel(along,across,width,1,bar,chevron)==(cr_arrow_cut(along,across,width)?chevron:bar));
-        assert(cr_bar_pixel(along,across,width,1,bar,0)==(cr_arrow_cut(along,across,width)?0:bar));
+        assert(cr_bar_pixel(along,across,width,0,0,bar,chevron)==bar);
+        assert(cr_bar_pixel(along,across,width,1,0,bar,chevron)==(cr_arrow_cut(along,across,width,0)?chevron:bar));
+        assert(cr_bar_pixel(along,across,width,1,0,bar,0)==(cr_arrow_cut(along,across,width,0)?0:bar));
         ++arrow_checks;
     }
     printf("PASS: gap/link/scale bounds, %u chevron pixel cases.\n",arrow_checks);
+    unsigned stroke_checks=0;
+    for(int width=1;width<=64;++width) for(int across=0;across<width;++across) {
+        int prev=0;
+        for(int stroke=1;stroke<=32;++stroke) {
+            int count=0;
+            for(int along=0;along<width*4;++along) count+=cr_arrow_cut(along,across,width,stroke);
+            assert(count== (width<5?0:stroke<width?stroke:width));
+            assert(count>=prev);prev=count;++stroke_checks;
+        }
+    }
+    printf("PASS: %u configurable chevron stroke cases.\n",stroke_checks);
     CrTrail t={0};cr_trail_limit(&t,10);assert(t.count==0);
     cr_trail_add(&t,0,0,0);cr_trail_limit(&t,10);assert(t.count==1);
     cr_trail_add(&t,100,0,100);cr_trail_limit(&t,0);assert(t.count==2&&length(&t)==100);

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2
+
+- Reassert topmost overlay stacking without activation, including after Explorer restarts.
+- Add chevron stroke width (0 = Auto, 1–32 px) with existing appearance retained by default.
+- Extend trail distance cap to 8000 px; add 0–5000 ms pre-fade hold and expand bounded trail storage.
+- Add optional whole-overlay idle fading with separate delay and duration; mouse movement wakes it.
+- Preserve existing settings, Linux-only build process, and scheduler implementation.
+
 ## 0.4.1
 
 - Pair all scalar numeric edits with live sliders, including half-pixel thickness and trail length. Keep color pickers and refresh presets.
