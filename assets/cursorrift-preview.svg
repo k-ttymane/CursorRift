@@ -25,6 +25,6 @@
   <g font-family="system-ui, sans-serif" font-size="15">
     <circle cx="36" cy="427" r="5" fill="#00ff00"/><text x="50" y="432" fill="#d1dfdc">Ring: diameter, thickness, color, transparency</text>
     <circle cx="500" cy="427" r="5" fill="#00ffff"/><text x="514" y="432" fill="#d1dfdc">Crosshair: gap, width, color, transparency</text>
-    <text x="30" y="458" fill="#8ea5a1" font-size="13">144 Hz requested by default · 10–500 Hz selectable · Click-through Win32 overlay</text>
+    <text x="30" y="458" fill="#8ea5a1" font-size="13">144 Hz requested by default · 10–1000 Hz selectable · Click-through Win32 overlay</text>
   </g>
 </svg>

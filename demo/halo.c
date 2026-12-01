@@ -2,6 +2,8 @@
 #define _WIN32_WINNT 0x0601
 #include <windows.h>
 #include <commdlg.h>
+#include <commctrl.h>
+#include <shellapi.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,7 +16,7 @@
 
 #define ID_MODE 101
 #define ID_RATE 102
-#define ID_APPLY 103
+#define ID_RETRY 103
 #define ID_HIDE 104
 #define ID_EXIT 105
 #define ID_DEFAULTS 106
@@ -22,18 +24,30 @@
 #define ID_FIELD 200
 #define ID_COLOR 300
 #define ID_THICK 400
+#define ID_SLIDER 600
+#define ID_THICK_SLIDER 700
 #define T_LEGACY 1
 #define T_STATUS 2
+#define T_EDIT 3
+#define T_SAVE 4
+#define WM_TRAY (WM_APP+17)
+#define ID_TRAY_OPEN 501
+#define TRAY_ICON_ID 1
 #define MOD_COUNT 4
-#define PAGE_COUNT 4
-#define PAGE_CAP 48
+#define PAGE_COUNT 5
+#define PAGE_CAP 80
 static HWND panel,layers[LAYER_COUNT],badges[MOD_COUNT],trail_window,click_windows[CR_CLICK_CAP];
 static HWND mode_box,rate_box,status_label,hide_button,thick_edit,field_controls[CR_FIELDS];
-static HWND pages[PAGE_COUNT][PAGE_CAP];
+static HWND pages[PAGE_COUNT][PAGE_CAP],retry_button,field_sliders[CR_FIELDS],thick_slider;
 static int page_counts[PAGE_COUNT],current_page;
-static BOOL writing_controls,thickness_authoritative;
+static BOOL writing_controls,thickness_authoritative,settings_ready,applying;
+static BOOL edit_pending,input_invalid,save_pending,save_failed;
+static BOOL tray_added,tray_hidden,exiting;
+static UINT taskbar_created;
+static WCHAR runtime_error[192];
 static CrSettings cfg;
-static int vw,vh;
+static int vx,vy,vw,vh;
+static int gap_pixel_range=512;
 static BOOL configured,raw_registered;
 static HMODULE dll;
 static LONG (WINAPI *start)(LONG,HS_CALLBACK);
@@ -43,7 +57,6 @@ static POINT previous;
 static LARGE_INTEGER freq,epoch,last_tick;
 static uint64_t ticks,moves;
 static double worst_ms;
-static const LONG rates[]={10,60,100,120,144,165,240,360,500};
 static LONG hz=144;
 static const WCHAR *const mod_text[]={L"Ctrl",L"Win",L"Shift",L"Alt"};
 static BOOL mod_shown[MOD_COUNT];
@@ -100,7 +113,7 @@ static BOOL upload(HWND w,const Surface *s,OverlayRect r,unsigned alpha) {
 static BOOL layer_enabled(int i) {
     if(i==RING) return (cfg.ring&&cfg.ring_trans<100)||
         (cfg.cross&&cfg.inside&&cfg.cross_trans<100&&cfg.inner>0);
-    return cfg.cross&&cfg.cross_trans<100;
+    return cfg.cross&&(cfg.cross_trans<100||(cfg.arrows&&cfg.line>=5&&cfg.arrow_trans<100));
 }
 static void show_layers(BOOL show) {
     for(int i=0;i<LAYER_COUNT;++i) if(layers[i])
@@ -141,10 +154,11 @@ static BOOL make_layer(int i,OverlayRect r) {
             cfg.cross&&cfg.inside&&cfg.cross_trans<100);
     } else {
         uint32_t color=overlay_pixel((unsigned)cfg.cross_rgb,transparency_alpha((unsigned)cfg.cross_trans));
+        uint32_t chevron=overlay_pixel((unsigned)cfg.arrow_rgb,transparency_alpha((unsigned)cfg.arrow_trans));
         for(int y=0;y<r.h;++y) for(int x=0;x<r.w;++x) {
             int along=i==LEFT_ARM?x:i==RIGHT_ARM?r.w-1-x:i==TOP_ARM?y:r.h-1-y;
             int across=(i==LEFT_ARM||i==RIGHT_ARM)?y:x;
-            s.pixels[(size_t)y*r.w+x]=cfg.arrows&&cr_arrow_cut(along,across,cfg.line)?0:color;
+            s.pixels[(size_t)y*r.w+x]=cr_bar_pixel(along,across,cfg.line,cfg.arrows,color,chevron);
         }
     }
     ok=upload(layers[i],&s,r,255);surface_free(&s);return ok;
@@ -153,7 +167,7 @@ static BOOL move_layers(POINT p) {
     OverlayRect r[LAYER_COUNT];int count=0;
     for(int i=0;i<LAYER_COUNT;++i) if(layer_enabled(i)) ++count;
     if(!count) return TRUE;
-    overlay_geometry(r,p.x,p.y,vw,vh,cr_gap(cfg.outer,cfg.safe),cfg.line,cfg.outer);
+    cr_gap_geometry(r,p.x,p.y,vx,vy,vw,vh,cfg.safe,cfg.safe_y,cfg.gap_percent,cfg.line,cfg.outer);
     HDWP batch=BeginDeferWindowPos(count);
     if(!batch) return FALSE;
     for(int i=0;i<LAYER_COUNT;++i) if(layer_enabled(i)) {
@@ -211,9 +225,10 @@ static void update_badges(POINT p,BOOL moved) {
 static BOOL rebuild_layers(void) {
     POINT p;OverlayRect r[LAYER_COUNT];
     show_layers(FALSE);clear_effects();configured=FALSE;
+    vx=GetSystemMetrics(SM_XVIRTUALSCREEN);vy=GetSystemMetrics(SM_YVIRTUALSCREEN);
     vw=GetSystemMetrics(SM_CXVIRTUALSCREEN);vh=GetSystemMetrics(SM_CYVIRTUALSCREEN);
     if(vw<1||vh<1||vw>32768||vh>32768||!GetCursorPos(&p)) return FALSE;
-    overlay_geometry(r,p.x,p.y,vw,vh,cr_gap(cfg.outer,cfg.safe),cfg.line,cfg.outer);
+    cr_gap_geometry(r,p.x,p.y,vx,vy,vw,vh,cfg.safe,cfg.safe_y,cfg.gap_percent,cfg.line,cfg.outer);
     for(int i=0;i<LAYER_COUNT;++i) if(layer_enabled(i)&&!make_layer(i,r[i])) return FALSE;
     for(int i=0;i<MOD_COUNT;++i) if(mod_enabled(i)&&!make_badge(i,p)) return FALSE;
     surface_free(&trail_surface);
@@ -237,6 +252,7 @@ static void update_trail(POINT p,BOOL moved,double now) {
         if(!trail.count&&had_position) cr_trail_add(&trail,previous.x,previous.y,now);
         cr_trail_add(&trail,p.x,p.y,now);
     }
+    cr_trail_limit(&trail,cfg.trail_length);
     if(!trail.count) {
         if(trail_shown) ShowWindow(trail_window,SW_HIDE);
         trail_shown=FALSE;return;
@@ -329,6 +345,23 @@ static void load_settings(void) {
         if(RegQueryValueExW(key,cr_fields[i].key,NULL,&type,(BYTE *)&v,&n)==ERROR_SUCCESS&&type==REG_DWORD&&n==sizeof(v)&&v<=(DWORD)cr_fields[i].hi&&v>=(DWORD)cr_fields[i].lo)
             *cr_value(&saved,&cr_fields[i])=(int)v;
     }
+    /* 0.3.x stored a combo index. Read it only if the new Hz key is absent
+       or invalid; never interpret an old index using the expanded list. */
+    DWORD value=0,type=0,n=sizeof(value);
+    if(RegQueryValueExW(key,L"rate_hz",NULL,&type,(BYTE *)&value,&n)!=ERROR_SUCCESS||
+       type!=REG_DWORD||n!=sizeof(value)||value>1000||cr_rate_index((int)value)<0) {
+        value=0;type=0;n=sizeof(value);
+        if(RegQueryValueExW(key,L"rate",NULL,&type,(BYTE *)&value,&n)==ERROR_SUCCESS&&type==REG_DWORD&&n==sizeof(value)&&value<=8)
+            saved.rate_hz=cr_legacy_rate((int)value);
+        else saved.rate_hz=144;
+    }
+    /* Older releases stored a single fixed-pixel safe zone. */
+    value=0;type=0;n=sizeof(value);
+    if(RegQueryValueExW(key,L"gap_percent",NULL,&type,(BYTE *)&value,&n)!=ERROR_SUCCESS||type!=REG_DWORD||n!=sizeof(value)||value>1) {
+        saved.gap_percent=0;saved.safe_y=saved.safe;saved.gap_link=1;
+    }
+    if(saved.gap_percent) { if(saved.safe>50) saved.safe=50;if(saved.safe_y>50) saved.safe_y=50; }
+    if(saved.gap_link) saved.safe_y=saved.safe;
     RegCloseKey(key);
     if(cr_valid_settings(saved)) cfg=saved;
 }
@@ -344,7 +377,7 @@ static BOOL save_settings(void) {
 static BOOL read_number(HWND edit,int lo,int hi,int *out) {
     WCHAR text[32],*end;
     int n=GetWindowTextW(edit,text,32);
-    if(n<=0||n>4) return FALSE;
+    if(n<=0||n>5) return FALSE;
     for(int i=0;i<n;++i) if(text[i]<L'0'||text[i]>L'9') return FALSE;
     long v=wcstol(text,&end,10);
     if(*end||v<lo||v>hi) return FALSE;
@@ -373,7 +406,9 @@ static void update_thickness(void) {
     if(!thick_edit||!FIELD(outer)||!FIELD(inner)) return;
     if(!read_number(FIELD(outer),16,512,&outer)||!read_number(FIELD(inner),0,510,&inner)||inner>outer-2) return;
     swprintf(text,32,L"%.1f",(outer-inner)/2.0);
-    BOOL old=writing_controls;writing_controls=TRUE;SetWindowTextW(thick_edit,text);writing_controls=old;
+    BOOL old=writing_controls;writing_controls=TRUE;SetWindowTextW(thick_edit,text);
+    SendMessageW(thick_slider,TBM_SETRANGE,TRUE,MAKELPARAM(2,outer));
+    SendMessageW(thick_slider,TBM_SETPOS,TRUE,outer-inner);writing_controls=old;
 }
 static BOOL read_thickness(int outer,int *inner) {
     WCHAR text[32],*end;
@@ -389,29 +424,91 @@ static BOOL read_thickness(int outer,int *inner) {
     if(doubled<2||doubled>outer) return FALSE;
     *inner=outer-doubled;return TRUE;
 }
+static void set_number(HWND edit,int value) {
+    WCHAR text[32];swprintf(text,32,L"%d",value);SetWindowTextW(edit,text);
+}
+static int is_gap(size_t i) {
+    return i==field_index(offsetof(CrSettings,safe))||i==field_index(offsetof(CrSettings,safe_y));
+}
+static int field_max(size_t i) {
+    if(is_gap(i)) {
+        if(SendMessageW(FIELD(gap_percent),BM_GETCHECK,0,0)==BST_CHECKED) return 50;
+        /* Use a practical pixel slider range, equal for both axes so linking
+           cannot yield an out-of-range partner. Keep larger typed values. */
+        int width=GetSystemMetrics(SM_CXVIRTUALSCREEN),height=GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        int hi=(width>height?width:height)/2,v;
+        if(hi<512) hi=512;
+        if(read_number(FIELD(safe),0,16384,&v)&&v>hi) hi=v;
+        if(read_number(FIELD(safe_y),0,16384,&v)&&v>hi) hi=v;
+        if(hi>16384) hi=16384;
+        if(hi>gap_pixel_range) gap_pixel_range=hi;
+        return gap_pixel_range;
+    }
+    if(i==field_index(offsetof(CrSettings,inner))) {
+        int outer;if(read_number(FIELD(outer),16,512,&outer)) return outer-2;
+    }
+    return cr_fields[i].hi;
+}
+static void sync_sliders(void) {
+    for(size_t i=0;i<CR_FIELDS;++i) if(field_sliders[i]) {
+        int hi=field_max(i),v=*cr_value(&cfg,&cr_fields[i]);
+        HWND slider=field_sliders[i];
+        if(SendMessageW(slider,TBM_GETRANGEMAX,0,0)!=hi) {
+            SendMessageW(slider,TBM_SETRANGE,TRUE,MAKELPARAM(cr_fields[i].lo,hi));
+            SendMessageW(slider,TBM_SETPAGESIZE,0,(hi-cr_fields[i].lo)/10+1);
+        }
+        (void)read_number(field_controls[i],cr_fields[i].lo,hi,&v);
+        if(v>hi) v=hi;
+        if(SendMessageW(slider,TBM_GETPOS,0,0)!=v) SendMessageW(slider,TBM_SETPOS,TRUE,v);
+    }
+    int outer,inner;
+    if(thickness_authoritative&&read_number(FIELD(outer),16,512,&outer)&&read_thickness(outer,&inner)) {
+        SendMessageW(thick_slider,TBM_SETRANGE,TRUE,MAKELPARAM(2,outer));
+        SendMessageW(thick_slider,TBM_SETPOS,TRUE,outer-inner);
+    }
+}
+static void link_gap(size_t source) {
+    if(!is_gap(source)||SendMessageW(FIELD(gap_link),BM_GETCHECK,0,0)!=BST_CHECKED) return;
+    int v;if(!read_number(field_controls[source],0,field_max(source),&v)) return;
+    HWND target=source==field_index(offsetof(CrSettings,safe))?FIELD(safe_y):FIELD(safe);
+    BOOL old=writing_controls;writing_controls=TRUE;set_number(target,v);writing_controls=old;
+}
+static void change_gap_mode(void) {
+    BOOL old=writing_controls;writing_controls=TRUE;
+    size_t indices[]={field_index(offsetof(CrSettings,safe)),field_index(offsetof(CrSettings,safe_y))};
+    for(size_t j=0;j<2;++j) {
+        size_t i=indices[j];int v=*cr_value(&cfg,&cr_fields[i]),hi=field_max(i);
+        (void)read_number(field_controls[i],0,16384,&v);
+        set_number(field_controls[i],v>hi?hi:v);
+    }
+    writing_controls=old;link_gap(indices[0]);sync_sliders();
+}
 static void fill_controls(CrSettings s) {
     writing_controls=TRUE;
     for(size_t i=0;i<CR_FIELDS;++i) {
         const CrField *f=&cr_fields[i];int v=*cr_value(&s,f);WCHAR text[32];
-        if(f->page==4) continue;
+        if(f->page==PAGE_COUNT) continue;
         if(f->type==CR_BOOL) SendMessageW(field_controls[i],BM_SETCHECK,v?BST_CHECKED:BST_UNCHECKED,0);
         else { if(f->type==CR_COLOR) swprintf(text,32,L"%06X",(unsigned)v);else swprintf(text,32,L"%d",v);SetWindowTextW(field_controls[i],text); }
     }
-    SendMessageW(mode_box,CB_SETCURSEL,s.mode,0);SendMessageW(rate_box,CB_SETCURSEL,s.rate,0);
-    update_thickness();thickness_authoritative=FALSE;writing_controls=FALSE;
+    SendMessageW(mode_box,CB_SETCURSEL,s.mode,0);SendMessageW(rate_box,CB_SETCURSEL,cr_rate_index(s.rate_hz),0);
+    update_thickness();thickness_authoritative=FALSE;sync_sliders();writing_controls=FALSE;
 }
 static BOOL read_controls(CrSettings *s) {
     *s=cfg;
     for(size_t i=0;i<CR_FIELDS;++i) {
         const CrField *f=&cr_fields[i];int *v=cr_value(s,f);
-        if(f->page==4) continue;
+        if(f->page==PAGE_COUNT) continue;
         if(f->type==CR_BOOL) *v=SendMessageW(field_controls[i],BM_GETCHECK,0,0)==BST_CHECKED;
         else if(f->type==CR_COLOR) { if(!read_color(field_controls[i],v)) return FALSE; }
         else if(f->offset==offsetof(CrSettings,inner)&&thickness_authoritative) continue;
         else if(!read_number(field_controls[i],f->lo,f->hi,v)) return FALSE;
     }
     if(thickness_authoritative&&!read_thickness(s->outer,&s->inner)) return FALSE;
-    s->mode=(int)SendMessageW(mode_box,CB_GETCURSEL,0,0);s->rate=(int)SendMessageW(rate_box,CB_GETCURSEL,0,0);
+    s->mode=(int)SendMessageW(mode_box,CB_GETCURSEL,0,0);
+    int index=(int)SendMessageW(rate_box,CB_GETCURSEL,0,0);
+    if(index<0||index>=(int)CR_RATE_COUNT) return FALSE;
+    s->rate_hz=cr_rates[index];
     return cr_valid_settings(*s);
 }
 static void choose_color(size_t i) {
@@ -424,35 +521,107 @@ static void choose_color(size_t i) {
         WCHAR text[16];swprintf(text,16,L"%06X",rgb);SetWindowTextW(field_controls[i],text);
     }
 }
-static void apply(void) {
-    CrSettings next;
-    if(!read_controls(&next)) { MessageBoxW(panel,L"Check ranges, six-digit RGB values, and ring diameters. Inner diameter must be at least 2 px smaller than outer. Thickness accepts whole or half pixels.",L"CursorRift settings",MB_OK|MB_ICONWARNING);return; }
-    if(!stop_mode()) return;
-    cfg=next;fill_controls(cfg);modern=cfg.mode!=0;hz=rates[cfg.rate];
-    if(!rebuild_layers()) { error_box(L"Could not create overlay surfaces",GetLastError());return; }
-    if(!raw_input(cfg.left||cfg.right)) { error_box(L"Could not register mouse click input. Disable click circles and retry.",GetLastError());return; }
-    ticks=moves=0;worst_ms=0;move_failed=FALSE;had_position=FALSE;
-    if(!QueryPerformanceCounter(&epoch)) { (void)raw_input(FALSE);return; }
+static void display_status(void);
+static void report_runtime(const WCHAR *reason,DWORD err) {
+    swprintf(runtime_error,192,L"%ls (error %lu). Retry or change settings.",reason,(unsigned long)err);
+}
+static void persist_now(void) {
+    KillTimer(panel,T_SAVE);
+    if(!save_pending&&!save_failed) return;
+    save_pending=FALSE;save_failed=!save_settings();
+}
+static void queue_save(void) {
+    save_pending=TRUE;
+    if(!SetTimer(panel,T_SAVE,350,NULL)) persist_now();
+}
+static void sync_ring_fields(void) {
+    /* Preserve the actively edited field and its caret. Only write the
+       dependent diameter/thickness, with control notifications suppressed. */
+    if(thickness_authoritative) {
+        WCHAR text[16];swprintf(text,16,L"%d",cfg.inner);
+        writing_controls=TRUE;SetWindowTextW(FIELD(inner),text);writing_controls=FALSE;
+    } else update_thickness();
+}
+static BOOL start_mode(void) {
+    modern=cfg.mode!=0;hz=cfg.rate_hz;
+    ticks=moves=0;worst_ms=0;had_position=FALSE;
+    if(!QueryPerformanceCounter(&epoch)) { report_runtime(L"QPC unavailable",GetLastError());return FALSE; }
     if(modern) {
-        if(!start(hz,tick)) { DWORD e=(DWORD)last_error();(void)raw_input(FALSE);error_box(L"High-resolution scheduler failed. Select Legacy to retry; no silent fallback.",e);return; }
+        if(!start(hz,tick)) { report_runtime(L"High-resolution scheduler failed (no silent fallback)",(DWORD)last_error());return FALSE; }
     } else if(!SetTimer(panel,T_LEGACY,(UINT)((1000+hz/2)/hz),NULL)) {
-        DWORD e=GetLastError();(void)raw_input(FALSE);error_box(L"SetTimer failed",e);return;
+        report_runtime(L"SetTimer failed",GetLastError());return FALSE;
     }
-    active=TRUE;show_layers(visible);
-    if(!save_settings()) MessageBoxW(panel,L"Settings are active, but could not be saved.",L"CursorRift",MB_OK|MB_ICONWARNING);
+    active=TRUE;return TRUE;
+}
+static BOOL commit_controls(BOOL force) {
+    CrSettings next;
+    if(!settings_ready||applying||writing_controls||exiting) return TRUE;
+    KillTimer(panel,T_EDIT);edit_pending=FALSE;
+    if(!read_controls(&next)) { input_invalid=TRUE;display_status();return FALSE; }
+    input_invalid=FALSE;
+    BOOL changed=!cr_settings_equal(cfg,next);
+    if(!changed&&!force) { display_status();return TRUE; }
+    applying=TRUE;
+    BOOL restart=force||!active||cr_scheduler_changed(cfg,next);
+    BOOL rebuild=force||!configured||cr_surfaces_changed(cfg,next);
+    /* Stop/join only when changing scheduler or recovering from an error.
+       Ordinary appearance changes leave the worker and its epoch intact. */
+    if(restart&&!stop_mode()) {
+        report_runtime(L"Worker did not stop",(DWORD)last_error());
+        fill_controls(cfg);applying=FALSE;display_status();return TRUE;
+    }
+    BOOL gap_changed=cfg.safe!=next.safe||cfg.safe_y!=next.safe_y||cfg.gap_percent!=next.gap_percent;
+    cfg=next;sync_ring_fields();sync_sliders();queue_save();
+    runtime_error[0]=0;move_failed=FALSE;
+    if(rebuild&&!rebuild_layers()) {
+        report_runtime(L"Could not create overlay surfaces",GetLastError());
+        (void)stop_mode();goto finish;
+    }
+    if(gap_changed&&!rebuild&&configured) { POINT p;if(GetCursorPos(&p)&&!move_layers(p)) move_failed=TRUE; }
+    if(!raw_input(visible&&(cfg.left||cfg.right))) {
+        report_runtime(L"Could not register mouse click input",GetLastError());
+        (void)stop_mode();goto finish;
+    }
+    if(restart&&!start_mode()) { (void)raw_input(FALSE);goto finish; }
+    if(cfg.trail_length) cr_trail_limit(&trail,cfg.trail_length);
+finish:
+    if(rebuild||restart||!active) show_layers(visible&&active&&configured);
+    applying=FALSE;display_status();return TRUE;
+}
+static void queue_edit(void) {
+    edit_pending=TRUE;
+    if(!SetTimer(panel,T_EDIT,180,NULL)) (void)commit_controls(FALSE);
+}
+static void finish_edit(void) {
+    if(!settings_ready||applying||writing_controls||exiting) return;
+    if(edit_pending||input_invalid) {
+        if(!commit_controls(FALSE)) {
+            /* Incomplete or invalid text never becomes a saved setting.
+               Restore last valid values on focus loss/close. */
+            fill_controls(cfg);input_invalid=FALSE;display_status();
+        }
+    }
 }
 static void display_status(void) {
     LARGE_INTEGER q;WCHAR text[512];
     if(modern&&active&&status()!=1) {
         active=FALSE;show_layers(FALSE);clear_effects();(void)raw_input(FALSE);
-        swprintf(text,512,L"Scheduler stopped with error %ld. Apply to retry.",last_error());
-    } else if(!active) swprintf(text,512,L"Stopped. Select a mode and Apply.");
+        report_runtime(L"Scheduler stopped",(DWORD)last_error());
+    }
+    const WCHAR *note=input_invalid?L"Invalid or incomplete input; keeping last valid values.":
+        save_failed?L"Could not save settings; retry on next change or Exit.":
+        save_pending?L"Saving settings...":L"Changes saved automatically. Rates are not display FPS.";
+    if(runtime_error[0]) swprintf(text,512,L"%ls\r\n%ls",runtime_error,note);
+    else if(!active) swprintf(text,512,L"Stopped. Select a scheduler or Retry.\r\n%ls",note);
     else {
         if(!QueryPerformanceCounter(&q)) return;
-        double secs=qpc_ms(q)/1000.0;if(secs<=0) return;
-        swprintf(text,512,L"%ls | target %ld Hz | callbacks %.1f/s | moves %.1f/s\r\nWorst gap %.2f ms | skipped %lu%ls\r\nSince Apply; not display FPS. Move the cursor to test.",modern?L"High-resolution":L"Legacy",hz,(double)ticks/secs,(double)moves/secs,worst_ms,modern?(unsigned long)(DWORD)skipped():0UL,move_failed?L" | RENDER ERROR":L"");
+        double secs=qpc_ms(q)/1000.0;if(secs<=0) secs=0.001;
+        swprintf(text,512,L"%ls | target %ld Hz | callbacks %.1f/s | moves %.1f/s\r\nWorst gap %.2f ms | skipped %lu%ls\r\n%ls",
+            modern?L"High-resolution":L"Legacy",hz,(double)ticks/secs,(double)moves/secs,worst_ms,
+            modern?(unsigned long)(DWORD)skipped():0UL,move_failed?L" | RENDER ERROR":L"",note);
     }
     SetWindowTextW(status_label,text);
+    EnableWindow(retry_button,!active||!configured||runtime_error[0]||move_failed);
 }
 static HWND control(const WCHAR *cl,const WCHAR *txt,DWORD style,int x,int y,int w,int h,int id) {
     HWND c=CreateWindowExW(0,cl,txt,WS_CHILD|WS_VISIBLE|style,x,y,w,h,panel,(HMENU)(INT_PTR)id,GetModuleHandleW(NULL),NULL);
@@ -469,69 +638,193 @@ static void switch_page(int page) {
     current_page=page;
     for(int i=0;i<PAGE_COUNT;++i) for(int j=0;j<page_counts[i];++j) ShowWindow(pages[i][j],i==page?SW_SHOW:SW_HIDE);
 }
+static HWND make_slider(int page,int x,int y,int id,int lo,int hi) {
+    HWND c=page_control(page,TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|WS_TABSTOP,x,y,194,30,id);
+    if(c) { SendMessageW(c,TBM_SETRANGE,TRUE,MAKELPARAM(lo,hi));
+        SendMessageW(c,TBM_SETLINESIZE,0,1);SendMessageW(c,TBM_SETPAGESIZE,0,(hi-lo)/10+1); }
+    return c;
+}
 static BOOL create_fields(void) {
     int rows[PAGE_COUNT][2]={{0}};
     for(size_t i=0;i<CR_FIELDS;++i) {
         const CrField *f=&cr_fields[i];int page=f->page,col=0;
-        if(page==4) continue;
+        if(page==PAGE_COUNT) continue;
         if((page==0&&i>=field_index(offsetof(CrSettings,cross)))||(page==1&&i>=field_index(offsetof(CrSettings,right)))) col=1;
-        int x=12+col*357,y=102+rows[page][col]++*33;
+        int x=12+col*480,y=102+rows[page][col]++*33;
         HWND c;
-        if(f->type==CR_BOOL) c=page_control(page,L"BUTTON",f->label,BS_AUTOCHECKBOX|WS_TABSTOP,x,y,340,26,ID_FIELD+(int)i);
+        if(f->type==CR_BOOL) c=page_control(page,L"BUTTON",f->label,BS_AUTOCHECKBOX|WS_TABSTOP,x,y,465,26,ID_FIELD+(int)i);
         else {
-            if(!page_control(page,L"STATIC",f->label,0,x,y+3,215,24,0)) return FALSE;
-            c=page_control(page,L"EDIT",L"",WS_BORDER|WS_TABSTOP|(f->type==CR_NUM?ES_NUMBER:ES_UPPERCASE),x+215,y,83,25,ID_FIELD+(int)i);
-            if(c) SendMessageW(c,EM_SETLIMITTEXT,f->type==CR_NUM?4:6,0);
-            if(f->type==CR_COLOR&&!page_control(page,L"BUTTON",L"...",BS_PUSHBUTTON|WS_TABSTOP,x+303,y,34,25,ID_COLOR+(int)i)) return FALSE;
+            if(!page_control(page,L"STATIC",f->label,0,x,y+3,205,24,0)) return FALSE;
+            c=page_control(page,L"EDIT",L"",WS_BORDER|WS_TABSTOP|(f->type==CR_NUM?ES_NUMBER:ES_UPPERCASE),x+205,y,65,25,ID_FIELD+(int)i);
+            if(c) SendMessageW(c,EM_SETLIMITTEXT,f->type==CR_NUM?5:6,0);
+            if(f->type==CR_COLOR) {
+                if(!page_control(page,L"BUTTON",L"...",BS_PUSHBUTTON|WS_TABSTOP,x+275,y,34,25,ID_COLOR+(int)i)) return FALSE;
+            } else {
+                field_sliders[i]=make_slider(page,x+275,y,ID_SLIDER+(int)i,f->lo,f->hi);
+                if(!field_sliders[i]) return FALSE;
+            }
         }
         if(!c) return FALSE;
         field_controls[i]=c;
     }
     int y=102+rows[0][0]*33;
-    if(!page_control(0,L"STATIC",L"Ring thickness (px)",0,12,y+3,215,24,0)) return FALSE;
-    thick_edit=page_control(0,L"EDIT",L"40.0",WS_BORDER|WS_TABSTOP,227,y,83,25,ID_THICK);
-    if(!thick_edit) return FALSE;
+    if(!page_control(0,L"STATIC",L"Ring thickness (px)",0,12,y+3,205,24,0)) return FALSE;
+    thick_edit=page_control(0,L"EDIT",L"40.0",WS_BORDER|WS_TABSTOP,217,y,65,25,ID_THICK);
+    thick_slider=make_slider(0,287,y,ID_THICK_SLIDER,2,512);
+    if(!thick_edit||!thick_slider) return FALSE;
     SendMessageW(thick_edit,EM_SETLIMITTEXT,5,0);
-    if(!page_control(0,L"STATIC",L"Edit inner diameter or thickness; the last edited value wins.",0,12,335,690,22,0)) return FALSE;
-    if(!page_control(0,L"STATIC",L"Transparency: 0 = opaque, 100 = invisible. Arrows are cutouts inside bars.",0,12,360,690,22,0)) return FALSE;
-    if(!page_control(1,L"STATIC",L"Circles stay at the click location and fade linearly. Very short fades may not be visible.",0,12,250,690,40,0)) return FALSE;
-    if(!page_control(2,L"STATIC",L"Pink by default. Fades by elapsed time, even if the mouse stops.\r\nTrail length is bounded for performance; extreme jumps cut old segments.",0,12,285,690,50,0)) return FALSE;
-    if(!page_control(3,L"STATIC",L"Only selected, currently held modifiers appear beside the ring.\r\nNo keyboard hook or keystroke history.",0,12,310,690,50,0)) return FALSE;
+    if(!page_control(0,L"STATIC",L"Thickness and diameters stay linked.\r\nGap uses pixels or % of remaining space per arm; capped at half.\r\nTransparency: 0 = opaque, 100 = invisible.",0,12,320,465,72,0)) return FALSE;
+    if(!page_control(1,L"STATIC",L"Circles stay at the click location and fade linearly. Very short fades may not be visible.",0,12,250,940,40,0)) return FALSE;
+    if(!page_control(2,L"STATIC",L"Fade controls lifetime; max path controls distance (0 = Auto).\r\nPerformance limits can shorten the trail. It fades even when stopped.",0,12,320,940,50,0)) return FALSE;
+    if(!page_control(3,L"STATIC",L"Only selected, currently held modifiers appear beside the ring.\r\nBadge scale changes text and badge dimensions. No keyboard hook or keystroke history.",0,12,310,940,50,0)) return FALSE;
+    if(!page_control(4,L"STATIC",L"Tray icon: double-click to reopen settings; right-click for menu.\r\nExit always quits. If the tray icon is unavailable, the window stays accessible.\r\nPreferences save automatically; no startup entry is created.",0,12,180,940,80,0)) return FALSE;
     return TRUE;
 }
 static void toggle_visible(void) {
+    finish_edit();persist_now();
     visible=!visible;had_position=FALSE;clear_effects();
     if(visible&&configured&&active) { POINT p;if(GetCursorPos(&p)) (void)move_layers(p); }
     show_layers(visible&&active);SetWindowTextW(hide_button,visible?L"Hide overlay":L"Show overlay");
+    if(!raw_input(visible&&active&&configured&&(cfg.left||cfg.right))) move_failed=TRUE;
+}
+static NOTIFYICONDATAW tray_data(HWND w) {
+    NOTIFYICONDATAW n={0};n.cbSize=sizeof(n);n.hWnd=w;n.uID=TRAY_ICON_ID;
+    n.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP;n.uCallbackMessage=WM_TRAY;
+    n.hIcon=LoadIconW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(1));
+    wcscpy(n.szTip,L"CursorRift");return n;
+}
+static void tray_add(HWND w) {
+    NOTIFYICONDATAW n=tray_data(w);
+    tray_added=Shell_NotifyIconW(NIM_ADD,&n);
+    /* Keep the legacy callback layout: lParam is the notification message. */
+    if(tray_added) { n.uVersion=NOTIFYICON_VERSION; (void)Shell_NotifyIconW(NIM_SETVERSION,&n); }
+}
+static void tray_remove(HWND w) {
+    if(tray_added) { NOTIFYICONDATAW n=tray_data(w);(void)Shell_NotifyIconW(NIM_DELETE,&n); }
+    tray_added=FALSE;
+}
+static void open_panel(HWND w) {
+    tray_hidden=FALSE;ShowWindow(w,SW_RESTORE);ShowWindow(w,SW_SHOW);(void)SetForegroundWindow(w);
+}
+static void hide_to_tray(HWND w) {
+    finish_edit();persist_now();
+    if(tray_added) { tray_hidden=TRUE;ShowWindow(w,SW_HIDE); }
+    else { tray_hidden=FALSE;ShowWindow(w,SW_MINIMIZE); }
+}
+static void exit_app(HWND w) {
+    if(exiting||applying) return;
+    finish_edit();persist_now();exiting=TRUE;
+    if(stop_mode()) DestroyWindow(w);
+    else { exiting=FALSE;report_runtime(L"Worker did not stop",(DWORD)last_error());open_panel(w);display_status(); }
+}
+static void tray_menu(HWND w) {
+    POINT p;HMENU menu=CreatePopupMenu();if(!menu) return;
+    if(!GetCursorPos(&p)) { DestroyMenu(menu);return; }
+    AppendMenuW(menu,MF_STRING,ID_TRAY_OPEN,L"Open settings");
+    AppendMenuW(menu,MF_STRING,ID_HIDE,visible?L"Hide overlay":L"Show overlay");
+    AppendMenuW(menu,MF_SEPARATOR,0,NULL);AppendMenuW(menu,MF_STRING,ID_EXIT,L"Exit");
+    SetMenuDefaultItem(menu,ID_TRAY_OPEN,FALSE);
+    (void)SetForegroundWindow(w);
+    UINT choice=(UINT)TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,p.x,p.y,0,w,NULL);
+    DestroyMenu(menu);(void)PostMessageW(w,WM_NULL,0,0);
+    if(choice==ID_TRAY_OPEN) open_panel(w);
+    else if(choice==ID_HIDE) toggle_visible();
+    else if(choice==ID_EXIT) exit_app(w);
 }
 static LRESULT CALLBACK panel_proc(HWND w,UINT m,WPARAM a,LPARAM b) {
+    if(taskbar_created&&m==taskbar_created&&settings_ready&&!exiting) {
+        tray_added=FALSE;tray_add(w);
+        if(!tray_added&&tray_hidden) open_panel(w);
+        return 0;
+    }
     switch(m) {
     case WM_COMMAND: {
-        int id=LOWORD(a);
-        if(id==ID_APPLY) { apply();return 0; }
-        if(id==ID_HIDE) { toggle_visible();return 0; }
-        if(id==ID_DEFAULTS) { fill_controls(cr_defaults());return 0; }
-        if(id==ID_EXIT) { SendMessageW(w,WM_CLOSE,0,0);return 0; }
-        if(id>=ID_PAGE&&id<ID_PAGE+PAGE_COUNT) { switch_page(id-ID_PAGE);return 0; }
-        if(id>=ID_COLOR&&id<ID_COLOR+(int)CR_FIELDS) { choose_color((size_t)(id-ID_COLOR));return 0; }
-        if(!writing_controls&&HIWORD(a)==EN_CHANGE) {
-            if(id==ID_THICK) thickness_authoritative=TRUE;
-            else if(id==ID_FIELD+(int)field_index(offsetof(CrSettings,outer))||id==ID_FIELD+(int)field_index(offsetof(CrSettings,inner))) {
-                thickness_authoritative=FALSE;update_thickness();
+        int id=LOWORD(a),code=HIWORD(a);
+        if(!settings_ready||writing_controls||applying||exiting) break;
+        if(id==ID_RETRY&&code==BN_CLICKED) { (void)commit_controls(TRUE);return 0; }
+        if(id==ID_HIDE&&code==BN_CLICKED) { toggle_visible();return 0; }
+        if(id==ID_DEFAULTS&&code==BN_CLICKED) { fill_controls(cr_defaults());(void)commit_controls(FALSE);return 0; }
+        if(id==ID_EXIT&&code==BN_CLICKED) { exit_app(w);return 0; }
+        if(id>=ID_PAGE&&id<ID_PAGE+PAGE_COUNT&&code==BN_CLICKED) { finish_edit();switch_page(id-ID_PAGE);return 0; }
+        if(id>=ID_COLOR&&id<ID_COLOR+(int)CR_FIELDS&&code==BN_CLICKED) { choose_color((size_t)(id-ID_COLOR));(void)commit_controls(FALSE);return 0; }
+        if((id==ID_MODE||id==ID_RATE)&&code==CBN_SELCHANGE) { (void)commit_controls(FALSE);return 0; }
+        if(id==ID_THICK||(id>=ID_FIELD&&id<ID_FIELD+(int)CR_FIELDS)) {
+            if(id!=ID_THICK&&cr_fields[id-ID_FIELD].type==CR_BOOL&&code==BN_CLICKED) {
+                if((size_t)(id-ID_FIELD)==field_index(offsetof(CrSettings,gap_percent))) change_gap_mode();
+                if((size_t)(id-ID_FIELD)==field_index(offsetof(CrSettings,gap_link))) link_gap(field_index(offsetof(CrSettings,safe)));
+                sync_sliders();(void)commit_controls(FALSE);return 0;
             }
+            if(code==EN_CHANGE) {
+                if(id==ID_THICK) thickness_authoritative=TRUE;
+                else if(id==ID_FIELD+(int)field_index(offsetof(CrSettings,outer))||id==ID_FIELD+(int)field_index(offsetof(CrSettings,inner))) {
+                    thickness_authoritative=FALSE;update_thickness();
+                }
+                if(id!=ID_THICK) link_gap((size_t)(id-ID_FIELD));
+                sync_sliders();queue_edit();return 0;
+            }
+            if(code==EN_KILLFOCUS) { finish_edit();return 0; }
         }
         break;
     }
+    case WM_HSCROLL:
+        if(settings_ready&&!writing_controls&&!applying&&!exiting&&b) {
+            HWND slider=(HWND)b;BOOL handled=FALSE;
+            writing_controls=TRUE;
+            if(slider==thick_slider) {
+                int v=(int)SendMessageW(slider,TBM_GETPOS,0,0);WCHAR text[32];
+                swprintf(text,32,L"%.1f",v/2.0);SetWindowTextW(thick_edit,text);
+                thickness_authoritative=TRUE;handled=TRUE;
+            } else for(size_t i=0;i<CR_FIELDS;++i) if(slider==field_sliders[i]) {
+                int v=(int)SendMessageW(slider,TBM_GETPOS,0,0);set_number(field_controls[i],v);
+                if(i==field_index(offsetof(CrSettings,outer))) {
+                    int inner;if(!read_number(FIELD(inner),0,510,&inner)) inner=cfg.inner;
+                    if(inner>v-2) set_number(FIELD(inner),v-2);
+                    thickness_authoritative=FALSE;update_thickness();
+                } else if(i==field_index(offsetof(CrSettings,inner))) {
+                    thickness_authoritative=FALSE;update_thickness();
+                }
+                link_gap(i);handled=TRUE;break;
+            }
+            writing_controls=FALSE;
+            if(handled) {
+                sync_sliders();
+                if(LOWORD(a)==TB_THUMBTRACK) {
+                    if(!edit_pending) { edit_pending=TRUE;if(!SetTimer(panel,T_EDIT,40,NULL)) (void)commit_controls(FALSE); }
+                } else (void)commit_controls(FALSE);
+                return 0;
+            }
+        }
+        break;
+    case WM_TRAY:
+        if(!settings_ready||exiting||applying||(UINT)a!=TRAY_ICON_ID) return 0;
+        if(b==WM_LBUTTONDBLCLK||b==NIN_SELECT||b==NIN_KEYSELECT) open_panel(w);
+        else if(b==WM_RBUTTONUP||b==WM_CONTEXTMENU) tray_menu(w);
+        return 0;
+    case WM_SIZE:
+        if(a==SIZE_MINIMIZED&&settings_ready&&!exiting&&!applying) {
+            if(cfg.minimize_to_tray&&tray_added) hide_to_tray(w);
+            else { finish_edit();persist_now(); }
+        }
+        break;
     case WM_INPUT: handle_raw(b);return DefWindowProcW(w,m,a,b);
     case WM_TIMER:
         if(a==T_LEGACY&&!modern) tick();
         if(a==T_STATUS) display_status();
+        if(a==T_EDIT&&edit_pending) (void)commit_controls(FALSE);
+        if(a==T_SAVE) { persist_now();display_status(); }
         return 0;
     case WM_DISPLAYCHANGE:
         if(active&&configured) { if(!rebuild_layers()) { move_failed=TRUE;show_layers(FALSE); } else show_layers(visible); }
         return 0;
-    case WM_CLOSE: if(stop_mode()) DestroyWindow(w);return 0;
-    case WM_DESTROY: KillTimer(w,T_STATUS);PostQuitMessage(0);return 0;
+    case WM_CLOSE:
+        if(exiting||applying) return 0;
+        if(settings_ready&&cfg.close_to_tray&&tray_added) hide_to_tray(w);
+        else exit_app(w);
+        return 0;
+    case WM_QUERYENDSESSION: finish_edit();persist_now();return TRUE;
+    case WM_ENDSESSION: if(a) exit_app(w);return 0;
+    case WM_DESTROY:
+        tray_remove(w);KillTimer(w,T_STATUS);KillTimer(w,T_EDIT);KillTimer(w,T_SAVE);PostQuitMessage(0);return 0;
     }
     return DefWindowProcW(w,m,a,b);
 }
@@ -550,6 +843,9 @@ int WINAPI WinMain(HINSTANCE inst,HINSTANCE prev,LPSTR cmd,int show) {
     WNDCLASSW wc={0};MSG msg;int rc=1;WCHAR path[MAX_PATH],*slash;
     (void)prev;(void)cmd;(void)show;
     SetProcessDPIAware();
+    INITCOMMONCONTROLSEX icc={sizeof(icc),ICC_BAR_CLASSES};
+    if(!InitCommonControlsEx(&icc)) return 1;
+    taskbar_created=RegisterWindowMessageW(L"TaskbarCreated");
     if(!QueryPerformanceFrequency(&freq)||freq.QuadPart<=0) return 1;
     DWORD len=GetModuleFileNameW(NULL,path,MAX_PATH);
     if(!len||len>=MAX_PATH||!(slash=wcsrchr(path,L'\\'))||(size_t)(slash-path)+17>=MAX_PATH) return 1;
@@ -563,7 +859,7 @@ int WINAPI WinMain(HINSTANCE inst,HINSTANCE prev,LPSTR cmd,int show) {
     wc.lpfnWndProc=halo_proc;wc.lpszClassName=L"CursorRiftLayer";wc.hbrBackground=NULL;
     if(!RegisterClassW(&wc)) goto done;
     panel=CreateWindowExW(0,L"CursorRiftPanel",L"CursorRift " CR_VERSION_WSTR,WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,
-        CW_USEDEFAULT,CW_USEDEFAULT,755,526,NULL,NULL,inst,NULL);
+        CW_USEDEFAULT,CW_USEDEFAULT,990,650,NULL,NULL,inst,NULL);
     if(!panel) goto done;
     if(!(trail_window=create_layer(inst))) goto done;
     for(int i=0;i<LAYER_COUNT;++i) if(!(layers[i]=create_layer(inst))) goto done;
@@ -571,19 +867,20 @@ int WINAPI WinMain(HINSTANCE inst,HINSTANCE prev,LPSTR cmd,int show) {
     for(int i=0;i<CR_CLICK_CAP;++i) if(!(click_windows[i]=create_layer(inst))) goto done;
     mode_box=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,12,12,240,200,ID_MODE);
     rate_box=control(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL|WS_TABSTOP,262,12,95,250,ID_RATE);
-    HWND apply_button=control(L"BUTTON",L"Apply / save",BS_PUSHBUTTON|WS_TABSTOP,367,10,100,27,ID_APPLY);
+    retry_button=control(L"BUTTON",L"Retry",BS_PUSHBUTTON|WS_TABSTOP,367,10,100,27,ID_RETRY);
     hide_button=control(L"BUTTON",L"Hide overlay",BS_PUSHBUTTON|WS_TABSTOP,475,10,100,27,ID_HIDE);
     HWND defaults_button=control(L"BUTTON",L"Defaults",BS_PUSHBUTTON|WS_TABSTOP,583,10,70,27,ID_DEFAULTS);
     HWND exit_button=control(L"BUTTON",L"Exit",BS_PUSHBUTTON|WS_TABSTOP,661,10,65,27,ID_EXIT);
-    const WCHAR *page_text[]={L"Ring & crosshair",L"Click circles",L"Mouse trail",L"Modifiers"};
-    for(int i=0;i<PAGE_COUNT;++i) if(!control(L"BUTTON",page_text[i],BS_PUSHBUTTON|WS_TABSTOP,12+i*179,55,171,30,ID_PAGE+i)) goto done;
-    status_label=control(L"STATIC",L"Stopped",SS_LEFT,12,400,715,76,0);
-    if(!mode_box||!rate_box||!apply_button||!hide_button||!defaults_button||!exit_button||!status_label||!create_fields()) goto done;
+    const WCHAR *page_text[]={L"Ring & crosshair",L"Click circles",L"Mouse trail",L"Modifiers",L"Behavior"};
+    for(int i=0;i<PAGE_COUNT;++i) if(!control(L"BUTTON",page_text[i],BS_PUSHBUTTON|WS_TABSTOP,12+i*143,55,135,30,ID_PAGE+i)) goto done;
+    status_label=control(L"STATIC",L"Stopped",SS_LEFT,12,547,940,64,0);
+    if(!mode_box||!rate_box||!retry_button||!hide_button||!defaults_button||!exit_button||!status_label||!create_fields()) goto done;
     SendMessageW(mode_box,CB_ADDSTRING,0,(LPARAM)L"Legacy SetTimer");SendMessageW(mode_box,CB_ADDSTRING,0,(LPARAM)L"High-resolution waitable timer");
-    for(size_t i=0;i<sizeof(rates)/sizeof(rates[0]);++i) { WCHAR t[32];swprintf(t,32,L"%ld Hz",rates[i]);SendMessageW(rate_box,CB_ADDSTRING,0,(LPARAM)t); }
+    for(size_t i=0;i<CR_RATE_COUNT;++i) { WCHAR t[32];swprintf(t,32,L"%d Hz",cr_rates[i]);SendMessageW(rate_box,CB_ADDSTRING,0,(LPARAM)t); }
     load_settings();fill_controls(cfg);switch_page(0);
     if(!SetTimer(panel,T_STATUS,1000,NULL)) goto done;
-    ShowWindow(panel,SW_SHOW);apply();
+    settings_ready=TRUE;tray_add(panel);
+    ShowWindow(panel,SW_SHOW);(void)commit_controls(TRUE);
     while((rc=GetMessageW(&msg,NULL,0,0))>0) {
         if(!(msg.message>=WM_KEYFIRST&&msg.message<=WM_KEYLAST&&
             (msg.hwnd==panel||IsChild(panel,msg.hwnd))&&IsDialogMessageW(panel,&msg))) {

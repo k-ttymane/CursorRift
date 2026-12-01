@@ -2,22 +2,22 @@
 
 ## Build
 
-Follow the distro-specific dependencies in the [main README](../README.md), then run `bash build-msi.sh` from the repository root. It emits `build/CursorRift-0.3.1-x86.msi` for the current release. On Windows, install MSYS2 dependencies from the main README and run `build-msi-windows.cmd` (or `bash build-msi.sh` in UCRT64). Both the MSI and executable target 32-bit Windows; Windows x64 can run them via its x86 compatibility support. No Wine or Windows SDK is required to cross-build.
+Follow the distro-specific dependencies in the [main README](../README.md), then run `bash build-local.sh msi` from the repository root. It emits `build/CursorRift-0.4.1-x86.msi` for the current release. Windows-hosted builds are not supported; end users need only the MSI. Both the MSI and executable target 32-bit Windows; Windows x64 can run them via its x86 compatibility support. No Wine or Windows SDK is required to cross-build.
 
-The script stages the freshly built payload beside the WiX-compatible source, uses `wixl`, extracts the MSI with `msiextract`, and checks its tables with `msiinfo` and Python. Checksums cover both portable binaries and the MSI. A failure stops the script; do not distribute a stale artifact from a previous successful build. The Windows launcher saves a build log in `build-logs/windows-msi.log` and pauses on completion. No hosted build workflow is included.
+The script stages the freshly built payload beside the WiX-compatible source, uses `wixl`, extracts the MSI with `msiextract`, and checks its tables with `msiinfo` and Python. Checksums cover both portable binaries and the MSI. A failure stops the script; do not distribute a stale artifact from a previous successful build. The Linux diagnostic launcher streams output and saves a build log in `build-logs/msi.log`. No hosted build workflow is included.
 
 ## Install, repair, remove
 
 The per-user default directory is `%LOCALAPPDATA%\Programs\CursorRift`. The MSI registers a Start menu shortcut and an Installed apps entry. It does not start the application automatically or install services, hooks, startup entries or scheduled tasks. It uses standard Windows Installer UI rather than a custom wizard. The package is unsigned. Windows policy may affect installation or elevation prompts.
 
-Close CursorRift before installing, upgrading or uninstalling. Double-click the MSI, or run from Windows Command Prompt (with the current directory containing the MSI):
+Use Exit in the panel or tray menu to fully quit CursorRift before installing, upgrading or uninstalling. Double-click the MSI, or run from Windows Command Prompt (with the current directory containing the MSI):
 
 ```bat
-msiexec /i CursorRift-0.3.1-x86.msi /l*v install.log
-msiexec /x CursorRift-0.3.1-x86.msi /l*v uninstall.log
+msiexec /i CursorRift-0.4.1-x86.msi /l*v install.log
+msiexec /x CursorRift-0.4.1-x86.msi /l*v uninstall.log
 ```
 
-For a repair with the original MSI available, use `msiexec /fa CursorRift-0.3.1-x86.msi /l*v repair.log`. Windows Settings also supports uninstalling via Installed apps. Unknown user-created files are not deliberately deleted. The separate HKCU application settings key is intentionally retained across uninstall and upgrades. A previously copied portable version is not an MSI product and must be removed separately if desired. Don't manually overwrite an MSI-managed installation.
+For a repair with the original MSI available, use `msiexec /fa CursorRift-0.4.1-x86.msi /l*v repair.log`. Windows Settings also supports uninstalling via Installed apps. Unknown user-created files are not deliberately deleted. The separate HKCU application settings key is intentionally retained across uninstall and upgrades. A previously copied portable version is not an MSI product and must be removed separately if desired. Don't manually overwrite an MSI-managed installation.
 
 ## Release identity
 
@@ -29,4 +29,4 @@ For a repair with the original MSI available, use `msiexec /fa CursorRift-0.3.1-
 
 ## Validation and release
 
-The MSI package must be built on a host with MinGW-w64 and msitools (Linux or native MSYS2 on Windows). A successful build verifies the package contents, not Windows installation behavior. See [TESTING.md](../TESTING.md) for the Windows smoke tests. The MSI is not code-signed; if you add Authenticode signing, sign the final artifacts before computing published hashes and do not commit private keys.
+The MSI package must be built on a host with MinGW-w64 and msitools (Linux). A successful build verifies the package contents, not Windows installation behavior. See [TESTING.md](../TESTING.md) for the Windows smoke tests. The MSI is not code-signed; if you add Authenticode signing, sign the final artifacts before computing published hashes and do not commit private keys.

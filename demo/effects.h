@@ -29,7 +29,7 @@ static inline int cr_inside_cross(int x,int y,int diameter,int inner_diameter,in
          (y>=center-width/2&&y<center-width/2+width));
 }
 static inline int cr_gap(int outer, int safe) { return (outer+1)/2+safe; }
-/* Chevrons are transparent cuts contained entirely inside a bar. */
+/* Chevron mask, contained entirely inside a bar. */
 static inline int cr_arrow_cut(int along, int across, int thickness) {
     if(thickness<5) return 0;
     int half=thickness/2, period=thickness*4;
@@ -37,6 +37,12 @@ static inline int cr_arrow_cut(int along, int across, int thickness) {
     int phase=along%period;
     int tip=thickness*2-d;
     return phase>=tip-((thickness>=16)?2:1) && phase<=tip;
+}
+/* Chevron pixels replace (rather than alpha-compose over) bar pixels,
+ * preserving the old transparent cutout behavior at 100% transparency. */
+static inline uint32_t cr_bar_pixel(int along,int across,int thickness,int arrows,
+        uint32_t bar,uint32_t chevron) {
+    return arrows&&cr_arrow_cut(along,across,thickness)?chevron:bar;
 }
 static inline void cr_trail_prune(CrTrail *t,double now,int fade) {
     int n=0;
@@ -50,6 +56,30 @@ static inline void cr_trail_add(CrTrail *t,int x,int y,double now) {
         --t->count;
     }
     t->points[t->count++]=(CrSample){x,y,now};
+}
+/* Trim the oldest part of the polyline to a cumulative distance budget.
+ * Zero means no extra distance limit. Round the clipped endpoint toward the
+ * newer point so integer screen coordinates cannot overshoot the budget. */
+static inline void cr_trail_limit(CrTrail *t,int length) {
+    if(length<=0 || t->count<2) return;
+    double remaining=length;
+    int i=t->count-1;
+    for(;i>0;--i) {
+        CrSample a=t->points[i-1],b=t->points[i];
+        double dx=(double)a.x-b.x,dy=(double)a.y-b.y;
+        double d=sqrt(dx*dx+dy*dy);
+        if(d<=remaining) { remaining-=d;continue; }
+        if(remaining>0) {
+            double u=remaining/d;
+            int x=b.x+(int)(dx*u),y=b.y+(int)(dy*u);
+            if(x!=b.x||y!=b.y) {
+                t->points[i-1]=(CrSample){x,y,b.ms+(a.ms-b.ms)*u};
+                --i;
+            }
+        }
+        break;
+    }
+    if(i>0) { for(int j=i;j<t->count;++j) t->points[j-i]=t->points[j]; t->count-=i; }
 }
 /* Keep newest connected suffix whose bounding surface fits. Large jumps never
  * allocate a desktop-sized bitmap or draw a line across distant monitors. */

@@ -12,6 +12,26 @@ static inline void overlay_geometry(OverlayRect r[LAYER_COUNT], int x, int y,
     r[BOTTOM_ARM] = (OverlayRect){x-line/2,y+gap+1,line,vh};
     r[RING] = (OverlayRect){x-diameter/2,y-diameter/2,diameter,diameter};
 }
+/* Independent per-arm gaps, with a shared setting for each axis. Percent
+ * mode uses remaining space after the ring. Pixel mode is capped at half
+ * that same space. All strips retain constant bitmap sizes. */
+static inline int cr_edge_gap(int distance,int radius,int value,int percent) {
+    int space=distance>radius?distance-radius:0;
+    int extra=percent?(int)((long long)space*value/100):value;
+    if(extra>space/2) extra=space/2;
+    return radius+extra;
+}
+static inline void cr_gap_geometry(OverlayRect r[LAYER_COUNT],int x,int y,
+        int left,int top,int vw,int vh,int horizontal,int vertical,int percent,int line,int diameter) {
+    int radius=(diameter+1)/2;
+    int l=cr_edge_gap(x-left,radius,horizontal,percent);
+    int rr=cr_edge_gap(left+vw-1-x,radius,horizontal,percent);
+    int t=cr_edge_gap(y-top,radius,vertical,percent);
+    int b=cr_edge_gap(top+vh-1-y,radius,vertical,percent);
+    overlay_geometry(r,x,y,vw,vh,0,line,diameter);
+    r[LEFT_ARM].x=x-l-vw;r[RIGHT_ARM].x=x+rr+1;
+    r[TOP_ARM].y=y-t-vh;r[BOTTOM_ARM].y=y+b+1;
+}
 /* BGRA DWORD with premultiplied color channels. rgb = 0xRRGGBB. */
 static inline unsigned overlay_pixel(unsigned rgb, unsigned alpha) {
     unsigned r=((rgb>>16)&255u)*alpha/255u;

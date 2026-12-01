@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and inspect a self-contained Windows Installer package on Linux or MSYS2.
+# Build and inspect a self-contained Windows Installer package on Linux.
 set -euo pipefail
 if [[ ${CR_BUILD_TRACE:-0} == 1 ]]; then set -x; fi
 cd -- "$(dirname -- "$0")"

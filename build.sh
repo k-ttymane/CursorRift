@@ -3,20 +3,9 @@ set -euo pipefail
 if [[ ${CR_BUILD_TRACE:-0} == 1 ]]; then set -x; fi
 cd -- "$(dirname -- "$0")"
 mkdir -p build
-case $(uname -s) in
-    MINGW*|MSYS*|UCRT*|CLANG*)
-        export PATH="/ucrt64/bin:/usr/bin:/mingw32/bin:$PATH"
-        # Native MSYS2 Windows packaging tools are x64; compiler targets x86.
-        CC_WIN=${CC_WIN:-/mingw32/bin/gcc.exe}
-        WINDRES=${WINDRES:-/mingw32/bin/windres.exe}
-        OBJDUMP_WIN=${OBJDUMP_WIN:-/mingw32/bin/objdump.exe}
-        ;;
-    *)
-        CC_WIN=${CC_WIN:-i686-w64-mingw32-gcc}
-        WINDRES=${WINDRES:-i686-w64-mingw32-windres}
-        OBJDUMP_WIN=${OBJDUMP_WIN:-i686-w64-mingw32-objdump}
-        ;;
-esac
+CC_WIN=${CC_WIN:-i686-w64-mingw32-gcc}
+WINDRES=${WINDRES:-i686-w64-mingw32-windres}
+OBJDUMP_WIN=${OBJDUMP_WIN:-i686-w64-mingw32-objdump}
 for tool in "$CC_WIN" "$WINDRES" "$OBJDUMP_WIN" file sha256sum; do
     command -v "$tool" >/dev/null || { echo "Missing $tool (see README.md)." >&2; exit 1; }
 done
@@ -39,7 +28,7 @@ flags=(-std=c11 -O2 -Wall -Wextra -Werror -static-libgcc)
 "$WINDRES" -I build -i installer/highrefresh.rc -O coff -o build/highrefresh-res.o
 "$WINDRES" -I build -i installer/CursorRift.rc -O coff -o build/CursorRift-res.o
 "$CC_WIN" "${flags[@]}" -shared src/highrefresh.c build/highrefresh-res.o -o build/highrefresh.dll -Wl,--kill-at -luser32
-"$CC_WIN" "${flags[@]}" -I build -mwindows demo/halo.c build/CursorRift-res.o -o build/CursorRift.exe -luser32 -lgdi32 -lcomdlg32 -ladvapi32 -lm
+"$CC_WIN" "${flags[@]}" -I build -mwindows demo/halo.c build/CursorRift-res.o -o build/CursorRift.exe -luser32 -lgdi32 -lcomdlg32 -lcomctl32 -lshell32 -ladvapi32 -lm
 file build/highrefresh.dll build/CursorRift.exe
 for binary in build/highrefresh.dll build/CursorRift.exe; do
     "$OBJDUMP_WIN" -f "$binary" | grep -F 'file format pei-i386' >/dev/null || { echo "Not x86 PE: $binary" >&2; exit 1; }

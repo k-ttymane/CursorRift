@@ -24,6 +24,26 @@ int main(void) {
                 assert(r[LEFT_ARM].h==5 && r[TOP_ARM].w==5);
                 ++cases;
             }
+    unsigned adaptive=0;
+    for(int w=640;w<=7680;w+=640) for(int h=480;h<=2160;h+=240)
+      for(int x=-1920;x<-1920+w;x+=67) for(int y=-480;y<-480+h;y+=71)
+        for(int pct=0;pct<=50;pct+=10) {
+            OverlayRect r[LAYER_COUNT];int rad=84;
+            cr_gap_geometry(r,x,y,-1920,-480,w,h,pct,50-pct,1,5,168);
+            int distances[]={x+1920,-1920+w-1-x,y+480,-480+h-1-y};
+            int gaps[]={x-r[LEFT_ARM].x-r[LEFT_ARM].w,r[RIGHT_ARM].x-x-1,
+                y-r[TOP_ARM].y-r[TOP_ARM].h,r[BOTTOM_ARM].y-y-1};
+            for(int i=0;i<4;++i) {
+                int remaining=distances[i]>rad?distances[i]-rad:0;
+                assert(gaps[i]==rad+remaining*(i<2?pct:50-pct)/100);
+                assert(cr_edge_gap(distances[i],rad,16384,0)==rad+remaining/2);
+                assert(cr_edge_gap(distances[i],rad,0,0)==rad);
+            }
+            assert(r[LEFT_ARM].w==w&&r[RIGHT_ARM].w==w&&r[TOP_ARM].h==h&&r[BOTTOM_ARM].h==h);
+            assert(r[RING].x+rad==x&&r[RING].y+rad==y);
+            ++adaptive;
+        }
+    printf("Adaptive independent gap geometry: %u cases passed.\n",adaptive);
     assert(overlay_pixel(0x00ff00u,171)==0xab00ab00u);
     assert(overlay_pixel(0x00ffffu,255)==0xff00ffffu);
     assert(overlay_pixel(0xffffffu,0)==0);

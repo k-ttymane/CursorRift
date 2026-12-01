@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.1
+
+- Pair all scalar numeric edits with live sliders, including half-pixel thickness and trail length. Keep color pickers and refresh presets.
+- Independent horizontal and vertical gap settings, optional linking, pixel or adaptive 0–50% mode. Migrate older fixed gaps. Move pre-rendered arms without restarting the scheduler or rebuilding bitmaps for gap-only changes.
+- Independent chevron RGB and transparency, preserving transparent cutout defaults. Modifier badge scale extended to 8–96 px.
+- Expanded geometry and rendering tests. Linux-only build and MSI retained; no CI. Windows runtime testing pending.
+
+## 0.4.0
+
+- Live settings with debounced text input, automatic registry persistence and immediate Defaults; invalid text leaves the previous overlay active.
+- Notification-area icon with open, hide/show and exit menu, separate close-to-tray and minimize-to-tray options, and Explorer restart recovery.
+- 38 integer refresh presets through 1000 Hz, preserving 10 Hz test mode; migrate previous saved combo indices to actual Hz.
+- Trail maximum cumulative path length slider (Auto or 1–2000 px), independent of fade and existing bounded renderer.
+- Keep scheduler running during appearance-only changes; report failure and offer Retry rather than silent fallback.
+- Retain Linux-only build and MSI pipeline; add portable migration, rate and trail tests. Windows compilation/runtime remains a release gate.
+
+## 0.3.2
+
+- Remove Windows-hosted compilation, MSYS2 setup and CMD launchers. Build on Arch or Ubuntu/WSL only; Windows runtime and MSI targets retained.
+- Automatically stream and save Linux build diagnostics, with exit status preservation.
+- No changes to overlay or scheduler code. No hosted CI.
+
 ## 0.3.1
 
 - Replace PowerShell wrappers with double-clickable CMD launchers; capture complete output and preserve the build exit status, with a pause on both success and failure.

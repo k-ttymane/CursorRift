@@ -2,7 +2,7 @@
 
 A lightweight Windows cursor halo and full-desktop crosshair with configurable high-frequency updates. Written in C using Win32, with an independent reusable scheduler DLL. No hooks, injection, game-memory access, telemetry, network access or background installation. Optional mouse-only Raw Input receives button presses while the app is in the background; only selected modifier states are sampled. No input history is saved. The optional MSI is per-user and normally requires no administrator privileges.
 
-**Experimental 0.3.1 release.** Windows 10 version 1803 or newer for the high-resolution scheduler; Windows 11 recommended. Build on x86_64 Linux or directly on Windows, run the resulting 32-bit Windows executable on Windows (including 64-bit Windows). This is not a native Linux overlay.
+**Experimental 0.4.1 release.** Windows 10 version 1803 or newer for the high-resolution scheduler; Windows 11 recommended. Build on x86_64 Linux (native or WSL2), run the resulting 32-bit Windows executable on Windows (including 64-bit Windows). This is not a native Linux overlay. Windows users only need the finished MSI (or portable EXE and DLL); no compiler, Bash, MSYS2 or WSL is needed to run it.
 
 ![CursorRift overlay preview: green ring halo and cyan full-desktop crosshair](assets/cursorrift-preview.svg)
 
@@ -13,44 +13,13 @@ A lightweight Windows cursor halo and full-desktop crosshair with configurable h
 ![Illustration of optional click circles, trail, arrows, modifiers and inner crosshair](assets/effects-preview.svg)
 
 - Ring halo: independent RGB and 0–100% transparency; outer diameter 16–512 px; inner diameter 0 to outer minus 2 px. Thickness is half the difference; edit either the inner diameter or thickness (whole or half pixels). Last edit wins.
-- Full virtual-desktop crosshair: 1–64 px bars, RGB and independent transparency; safe zone 0–512 px beyond the outer ring edge. Optional inward chevron cutouts (visible from 5 px bar thickness) and a center cross clipped inside the ring opening.
+- Full virtual-desktop crosshair: 1–64 px bars, RGB and independent transparency; independent horizontal and vertical gaps in pixels or 0–50% of the remaining space to each virtual-desktop edge, with optional linking. Optional inward chevrons with independent RGB and transparency (visible from 5 px bar thickness) and a center cross clipped inside the ring opening.
 - Left/right click circles: red/blue defaults, independent toggles, color, 8–512 px diameter and linear 1–1000 ms fade. The circles stay at the click location, not at the moving cursor. No mouse hook is used.
-- Optional pink cursor trail: RGB, 1–64 px width, 1–1000 ms fade and independent transparency. Fades even when the pointer stops. Retains a bounded recent path, dropping old segments during very large jumps or high drawing load.
-- Optional Ctrl, Win, Shift, Alt badges: independent checkboxes, 8–48 px text size, shown only while the selected modifier is held. No keyboard hook or general key capture.
-- Four settings pages, native color pickers, Defaults, Apply/save, Hide/show and Exit. Last successfully applied settings are persisted under `HKCU\Software\CursorRift\Settings`.
-- Target rates 10, 60, 100, 120, 144, 165, 240, 360 and 500 Hz; high-resolution and legacy scheduling; live callback and movement rates, worst callback gap and skipped deadlines.
+- Optional pink cursor trail: RGB, 1–64 px width, 1–1000 ms fade and independent transparency and a 0–2000 px maximum path length slider (0 = Auto). Fades even when the pointer stops. Retains a bounded recent path, dropping old segments during very large jumps or high drawing load.
+- Optional Ctrl, Win, Shift, Alt badges: independent checkboxes, 8–96 px scalable badges, shown only while the selected modifier is held. No keyboard hook or general key capture.
+- Five settings pages, sliders paired with every scalar numeric edit, native color pickers, live settings, automatic persistence, Defaults, Hide/show and Exit. The tray icon provides Open settings, Hide/Show overlay and Exit. Close-to-tray defaults to on; minimize-to-tray is optional (off by default).
+- 38 integer-Hz presets from 10 to 1000 Hz; 144 Hz default. High-resolution and legacy scheduling; live callback and movement rates, worst callback gap and skipped deadlines. See the full preset list below.
 - The base ring and bars remain pre-rendered layered windows, positioned together. Dynamic effects are optional and require additional rendering work.
-
-## Build directly on Windows (no WSL)
-
-Install [MSYS2](https://www.msys2.org/) for 64-bit Windows. Open its **UCRT64** terminal, update packages (if asked to close the terminal, reopen it and repeat), then install the native compiler and packaging tools:
-
-```bash
-pacman -Syu
-pacman -S --needed file mingw-w64-i686-gcc mingw-w64-i686-binutils mingw-w64-ucrt-x86_64-msitools mingw-w64-ucrt-x86_64-python
-```
-
-The i686 compiler is intentional for the existing x86 application and VB6 scheduler compatibility. The MSI tooling and Python run natively as x64 Windows programs. MSYS2's MINGW32 environment is deprecated, but the i686 GCC package remains available as of December 2026; it is used only as the compiler, from UCRT64. If packages are retired in the future, a compatible standalone i686 MinGW-w64 toolchain may be supplied via `CC_WIN`, `WINDRES` and `OBJDUMP_WIN` in the UCRT64 shell.
-
-Extract the whole source ZIP to a writable folder. Double-click one of these Command Prompt launchers in Explorer:
-
-| Launcher | Output | Log |
-| --- | --- | --- |
-| `build-msi-windows.cmd` | MSI, EXE and DLL | `build-logs/windows-msi.log` |
-| `build-windows.cmd` | Portable EXE and DLL | `build-logs/windows-portable.log` |
-
-The launcher captures all output (including startup, toolchain checks, compiler diagnostics, tests and MSI packaging) in the indicated log, displays it when the build finishes, and pauses before closing. The latest log for each mode replaces the previous one. It returns the original build exit code. If a build fails, do not use leftover artifacts; share the log after reviewing it for personal paths or other sensitive information.
-
-No PowerShell, execution-policy changes or GitHub Actions required. The default MSYS2 location is `C:\msys64`. If you installed MSYS2 elsewhere, open Command Prompt in the source folder and run, for example:
-
-```bat
-set "MSYS2_ROOT=D:\msys64"
-build-msi-windows.cmd
-```
-
-Alternatively, from an existing UCRT64 terminal, navigate to this folder and run `bash build-local.sh msi` or `bash build-local.sh portable` (see the logging command below). The Windows and Linux MSI builds share the same WiX-compatible XML, version, product GUID calculation and extracted-payload verification. No Visual Studio, WiX installation, Wine or WSL needed.
-
-Package references: [i686 GCC](https://packages.msys2.org/packages/mingw-w64-i686-gcc), [native msitools](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-msitools), [native Python](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-python).
 
 ## Build from Linux
 
@@ -76,25 +45,18 @@ The MinGW compiler and `msitools` (including `wixl`) are available from the offi
 From the project directory:
 
 ```sh
-bash build-msi.sh
+bash build-local.sh msi
 ```
 
-This runs the portable tests, cross-compiles the EXE and DLL with version resources and icon, builds a self-contained x86 MSI with `wixl`, extracts and verifies the package payload and checks the MSI database tables. The output is `build/CursorRift-0.3.1-x86.msi`, plus `build/CursorRift.exe`, `build/highrefresh.dll`, `build/SHA256SUMS.txt` and `build/exports.txt`. The MSI includes its cabinet, so it needs no external payload. All builds are local; no CI workflow is included.
+This runs the portable tests, cross-compiles the EXE and DLL with version resources and icon, builds a self-contained x86 MSI with `wixl`, extracts and verifies the package payload and checks the MSI database tables. The output is `build/CursorRift-0.4.1-x86.msi`, plus `build/CursorRift.exe`, `build/highrefresh.dll`, `build/SHA256SUMS.txt` and `build/exports.txt`. The MSI includes its cabinet, so it needs no external payload. All builds are local; no CI workflow is included.
 
-For a diagnostic log on Linux or in an existing MSYS2 Bash terminal:
-
-```bash
-mkdir -p build-logs
-(set -o pipefail; bash build-local.sh msi 2>&1 | tee build-logs/msi.log)
-```
-
-Use `portable` instead of `msi` (and `portable.log` instead of `msi.log`) to diagnose just the EXE/DLL build. The diagnostic entry point prints missing tools, compiler version and target, then traces build commands. No dependencies are installed automatically.
+The diagnostic entry point streams output to your terminal and automatically saves it to `build-logs/msi.log`, including toolchain preflight, test results, traced commands and final exit status. For a portable build use `bash build-local.sh portable` (log: `build-logs/portable.log`). The latest log for each mode replaces the previous one. No dependencies are installed automatically. On failure, do not use leftover artifacts; inspect the log and redact private paths before sharing it.
 
 The build scripts compile with warnings treated as errors. Override `CC` for the host compiler, or `CC_WIN`, `WINDRES` and `OBJDUMP_WIN` for a compatible i686 cross-toolchain. Package version comes from `VERSION`. The package code changes per build, so byte-identical repeat MSI builds are not promised. See [installer documentation](installer/README.md) for versioning, MSI logs, upgrades and release gates.
 
 ### Install on Windows
 
-Close any running CursorRift first. Copy **only the MSI** to the Windows machine and double-click it. Use the standard Windows Installer prompts; launch **CursorRift** from the Start menu after installation. The installer is per-user, with a fixed default destination `%LOCALAPPDATA%\Programs\CursorRift`. It installs the executable, the scheduler DLL and the Unlicense text together. It does not create an autostart entry, service or scheduled task. Remove it through Settings > Apps > Installed apps > CursorRift > Uninstall. The package is unsigned; Windows may show a publisher warning. Verify the SHA-256 checksum before installing.
+Exit any running CursorRift using the Exit button or tray menu (closing the settings window may only hide it). Copy **only the MSI** to the Windows machine and double-click it. Use the standard Windows Installer prompts; launch **CursorRift** from the Start menu after installation. The installer is per-user, with a fixed default destination `%LOCALAPPDATA%\Programs\CursorRift`. It installs the executable, the scheduler DLL and the Unlicense text together. It does not create an autostart entry, service or scheduled task. Remove it through Settings > Apps > Installed apps > CursorRift > Uninstall. The package is unsigned; Windows may show a publisher warning. Verify the SHA-256 checksum before installing.
 
 On WSL, open the build directory in Windows Explorer:
 
@@ -107,19 +69,28 @@ On Arch, transfer the MSI to your Windows machine. Arch is a build host, not a n
 ### Portable build (no installer)
 
 ```sh
-bash test.sh
-bash build.sh
+bash build-local.sh portable
 ```
 
 Copy `build/CursorRift.exe` and `build/highrefresh.dll` into the same Windows directory and launch the EXE. No installer is needed for this mode. Avoid mixing portable files into the MSI-managed directory, and never replace another application's DLLs.
 
 ## Usage
 
-Choose a settings page and edit values, or use the native color picker next to each RGB field. Press **Apply / save** to update and persist all pages. Defaults fills the controls without applying them. Transparency means 0% opaque, 100% invisible. Ring thickness is derived from the inner and outer diameters: e.g. outer 168, inner 88 gives 40 px thickness. Editing thickness instead computes the inner diameter on Apply. The safe zone is measured beyond the configured outer ring, even if the ring is hidden. The inside crosshair is clipped to the opening so it cannot cover the ring. Arrow cutouts are disabled on bars narrower than 5 px.
+Choose a settings page and edit values, or use the native color picker next to each RGB field. **No Apply or Save button is needed.** Checkboxes, color-picker selections, refresh-rate selections and slider releases commit immediately; dragging sliders coalesces updates at about 40 ms. Typed values commit after about 180 ms of inactivity or on focus loss. Invalid/incomplete entries leave the last valid settings active, show a status message and revert on focus loss. Defaults immediately restores and saves the defaults. Preferences are written automatically to `HKCU\Software\CursorRift\Settings` after a short (350 ms) save debounce and flushed on normal minimize, close-to-tray and Exit. Closing a process forcibly before the write can lose a recent edit. Older rate indices migrate to actual Hz values. Existing fixed safe-zone settings migrate into linked pixel-gap mode; other existing settings are retained. If a scheduler fails, its error is shown instead of silently switching to another scheduler; valid preferences are still saved. Retry is available for runtime errors, not required for ordinary edits.
 
-Clicks are enabled by default; optional trail and modifiers are off by default. Click positions are sampled when the Raw Input message is handled, not hardware timestamps. A 1 ms fade is accepted, but an effect this short may never be visibly presented at a normal display refresh rate. The click pool contains up to 16 active circles and replaces the oldest if full. Trail rendering is bounded to a 1024 × 1024 pixel surface, 512 samples and a per-update raster work budget; extreme movements or load may truncate older segments. Fades use QPC elapsed time, not frame counts. Hide clears transient effects; Exit stops the worker. No input history or click positions are written to disk. The only persisted application data are settings. Uninstall intentionally preserves settings; reset via Defaults + Apply or delete the settings key manually while the application is closed.
+In the **Behavior** page choose whether X closes to the tray and whether the minimize button hides to the tray instead of the taskbar. The notification icon is present even when both options are off. Double-click the icon or use its Open settings menu item to restore the panel; right-click for Hide/Show overlay and Exit. Exit always stops the scheduler and closes the app. If adding the icon fails, CursorRift will not hide itself in an inaccessible tray. Explorer restarts trigger icon recreation. No autostart is configured. The icon may be in Windows' notification-area overflow menu.
 
-For a scheduler comparison, disable clicks, trail and modifiers, select Legacy SetTimer at 144 Hz, Apply, move the mouse for 20 seconds, and record the rates. Repeat using high-resolution mode and identical appearance. Enable optional features one at a time to assess overhead. Raw Input delivers movement messages as well as button presses; if your high-polling-rate mouse loads the UI thread, disable click circles. The application does not claim synchronized display FPS. Exclusive fullscreen, custom-rendered cursors, mixed DPI and game overlay restrictions may prevent desired behavior. Do not bypass game restrictions. Test on the desktop first.
+Transparency means 0% opaque, 100% invisible. Ring thickness is derived from the inner and outer diameters: e.g. outer 168, inner 88 gives 40 px thickness. Editing thickness instead computes the inner diameter automatically. Dragging the outer diameter slider automatically reduces the inner diameter if needed; when typing, reduce the inner diameter first. All scalar numeric edits have paired sliders, including ring thickness (half-pixel steps) and max path length. RGB fields retain their hex editor and native color picker; the frequency uses its existing preset dropdown.
+
+**Crosshair gaps:** Choose percentage mode for a 0–50% slider on each axis, or pixel mode for fixed distances. Each arm measures the space beyond the outer ring to its corresponding edge of the full virtual desktop, even if the ring is hidden. Percentage mode applies the selected fraction to that remaining space; pixel mode caps the requested extra gap at half that space. Consequently the left and right arms may have different physical gaps when the cursor is off-center. Linking copies the edited axis to the other; enabling Link copies horizontal to vertical. Switching units reinterprets the numbers (clamping to 50 when entering percentage mode), rather than attempting to preserve the current physical distance. Fresh profiles default to linked 2% gaps; existing profiles retain their fixed-pixel setting, subject to the edge cap. The inside crosshair is clipped to the opening so it cannot cover the ring. Chevron pixels replace the corresponding bar pixels with their own RGB and opacity: 100% transparency retains the old cutout look; 0% makes them opaque even with translucent bars. Chevrons are disabled on bars narrower than 5 px. Modifier badge scaling changes both text and badge dimensions.
+
+Clicks are enabled by default; optional trail and modifiers are off by default. Click positions are sampled when the Raw Input message is handled, not hardware timestamps. A 1 ms fade is accepted, but an effect this short may never be visibly presented at a normal display refresh rate. The click pool contains up to 16 active circles and replaces the oldest if full. The max path slider caps the cumulative length of the sampled trail polyline, not the distance in a straight line; 0 removes the additional cap. Fade duration remains independent, so actual visible length can be shorter. Trail rendering is bounded to a 1024 × 1024 pixel surface, 512 samples and a per-update raster work budget; extreme movements or load may truncate older segments. Fades use QPC elapsed time, not frame counts. Hide clears transient effects; Exit stops the worker. No input history or click positions are written to disk. The only persisted application data are settings. Uninstall intentionally preserves settings; reset via Defaults or delete the settings key manually while the application is closed.
+
+For a scheduler comparison, disable clicks, trail and modifiers, select Legacy SetTimer at 144 Hz, move the mouse for 20 seconds, and record the rates. Repeat using high-resolution mode and identical appearance. Enable optional features one at a time to assess overhead. Raw Input delivers movement messages as well as button presses; if your high-polling-rate mouse loads the UI thread, disable click circles. The application does not claim synchronized display FPS. Exclusive fullscreen, custom-rendered cursors, mixed DPI and game overlay restrictions may prevent desired behavior. Do not bypass game restrictions. Test on the desktop first.
+
+## Refresh presets
+
+10 (low-refresh test), 24, 25, 30, 48, 50, 60, 70, 72, 75, 85, 90, 100, 120, 144, 160, 165, 170, 175, 180, 200, 240, 250, 280, 300, 320, 360, 380, 390, 400, 480, 500, 540, 600, 720, 750, 800 and 1000 Hz. These are requested integer scheduling rates, not display modes or guarantees of physical presentation. Use the high-resolution scheduler above 100 Hz. At 1000 Hz the interval is 1 ms; actual delivery may be lower due to UI processing, mouse input and rendering. Optional effects can cost CPU/GPU time, so benchmark with effects disabled first. Fractional video rates such as 23.976 Hz are not offered. Changing appearance alone does not restart the timing epoch; changing mode/rate does. Static bitmap changes may clear transient effects, while the trail distance slider does not rebuild the overlay.
 
 ## Architecture
 

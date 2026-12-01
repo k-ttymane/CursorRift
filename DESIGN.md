@@ -29,11 +29,11 @@ If it uses SetTimer, the documented 10 ms minimum prevents a nominal 144 Hz inte
 
 ## Overlay effects (0.3.0)
 
-The four full-desktop arm surfaces and the ring/inner-cross surface are generated at Apply or display changes and moved via DeferWindowPos. Chevrons are transparent cutouts in the arm bitmaps. The center cross is composed in the ring surface only inside its antialiased inner edge. Inner diameter plus outer diameter define ring thickness; the edit controls resolve thickness versus inner diameter at Apply.
+The four full-desktop arm surfaces and the ring/inner-cross surface are generated on relevant appearance or display changes and moved via DeferWindowPos. Chevrons are transparent cutouts in the arm bitmaps. The center cross is composed in the ring surface only inside its antialiased inner edge. Inner diameter plus outer diameter define ring thickness; the edit controls resolve thickness versus inner diameter during validated live updates.
 
 Mouse-only Raw Input (`RIDEV_INPUTSINK`, no `RIDEV_NOLEGACY`) is registered while click circles are enabled. The UI thread discards movement-only packets and handles button-down flags. Click positions and birth times are sampled on message handling; the 16 slots share two pre-rendered source DIBs, one per button. `UpdateLayeredWindow` applies the current opacity without regenerating the circles. The oldest slot is reused when full. No keyboard Raw Input or hooks. Modifier badges are pre-rendered using GDI; only the enabled Ctrl, Win, Shift and Alt states are polled with `GetAsyncKeyState`, and hidden badges remain hidden until held.
 
-The trail stores only recent sampled pointer positions in memory. A bounded reusable DIB (1024 × 1024) holds its newest connected suffix. The renderer clips each capsule to a narrow band along its dominant axis, interpolates age along the segment and retains maximum alpha at overlap; it stops rendering older segments at a fixed work budget. Lifetime is based on QPC, so fading continues while stationary. The worker, all window operations and these data structures follow the original scheduler contract: all application rendering and effect state are on the UI thread. No effects are persisted as history. Settings are DWORD values under `HKCU\Software\CursorRift\Settings`, validated at startup and on Apply, separate from installer metadata.
+The trail stores only recent sampled pointer positions in memory. A bounded reusable DIB (1024 × 1024) holds its newest connected suffix. The renderer clips each capsule to a narrow band along its dominant axis, interpolates age along the segment and retains maximum alpha at overlap; it stops rendering older segments at a fixed work budget. Lifetime is based on QPC, so fading continues while stationary. The worker, all window operations and these data structures follow the original scheduler contract: all application rendering and effect state are on the UI thread. No effects are persisted as history. Settings are DWORD values under `HKCU\Software\CursorRift\Settings`, validated at startup and on each live commit, separate from installer metadata.
 
 API references:
 - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices
@@ -41,3 +41,18 @@ API references:
 - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getrawinputdata
 - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getasynckeystate
 - https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-updatelayeredwindow
+
+## Live settings and notification area (0.4.0)
+
+The panel receives standard checkbox, combobox, edit and trackbar notifications. Input is read into a temporary validated settings structure. Numeric/color text edits coalesce through a 180 ms timer; focus loss commits or restores the last valid value. A guard suppresses recursive notifications from programmatic control updates. Only scheduler changes or recovery restart the worker; geometry/static appearance changes rebuild the relevant existing surface set; dynamic trail length/fade/width/color changes do not recreate bitmaps. A 350 ms save timer coalesces registry writes, with explicit flush on minimize, close, exit and Windows session shutdown. High load can delay message-based debounce timers. The persisted `rate_hz` is an actual integer frequency; if missing or invalid, the old nine-element `rate` index is mapped using its original order. The old key is retained for downgrade compatibility (newer settings are not necessarily understood by old versions).
+
+The notification icon uses Shell_NotifyIconW (NIM_ADD, NIM_SETVERSION with version 3 callback layout, NIM_DELETE). The UI thread receives tray commands; Exit bypasses close-to-tray handling. TaskbarCreated triggers re-registration, and failure after hiding restores the settings panel. Hidden settings windows do not stop overlays; Hide overlay does. The trail max path slider uses a native trackbar and prunes the cumulative polyline length by interpolating its oldest segment; screen-coordinate rounding is toward the newer point. Fade lifetime and existing sample, surface and work budgets still apply.
+
+References:
+- https://learn.microsoft.com/en-us/windows/win32/shell/taskbar
+- https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shell_notifyiconw
+- https://learn.microsoft.com/en-us/windows/win32/controls/trackbar-controls
+
+## 0.4.1 appearance controls
+
+Scalar numeric fields pair edit controls with trackbars. Synchronization suppresses recursive edit notifications. Slider drags coalesce commits at approximately 40 ms; releases and keyboard changes commit directly. Thickness uses doubled integer pixels to support half-pixel values. Gap settings are interpreted independently for each axis and each arm using the virtual desktop origin and extent. Pixel gap requests are capped at half the remaining distance beyond the ring; percent mode selects 0–50% of that distance. Gap-only updates reposition constant-size strips; no scheduler restart or surface rebuild is needed. Chevron pixels replace bar pixels using independent premultiplied RGBA, including fully transparent cutouts. Modifier badge scale controls font and dimensions.
